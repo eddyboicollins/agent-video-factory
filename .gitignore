@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+my-video/node_modules/
+depression-video/node_modules/
+
+# Python env
+.venv/
+__pycache__/
+*.pyc
+
+# Generated renders and per-video assets
+outputs/
+my-video/out/
+my-video/.tmp/
+my-video/public/vo/
+my-video/public/stock/
+my-video/src/generated/
+my-video/src/captions.ts
+specs/*.resolved.json
+*.mp4
+*.mov
+*.webm
+
+# TTS model cache (large, re-downloads)
+tools/tts/snipsound/.cache/browser/
+
+# HyperFrames optional demo
+depression-video/ffmpeg/
+depression-video/renders/
+depression-video/.hyperframes/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+*.log

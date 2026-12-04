@@ -1,0 +1,100 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 28% 38%, rgba(139, 163, 189, 0.12) 0%, rgba(11, 13, 16, 0) 55%),
+        radial-gradient(ellipse at 78% 78%, rgba(217, 160, 102, 0.05) 0%, rgba(11, 13, 16, 0) 50%),
+        #0b0d10;
+      color: #eae7e1;
+      font-family: "EB Garamond", Georgia, serif;
+    }
+    #s1-ghost {
+      position: absolute;
+      left: 940px;
+      top: 210px;
+      font-size: 640px;
+      line-height: 0.82;
+      font-style: italic;
+      letter-spacing: -0.03em;
+      white-space: nowrap;
+      color: rgba(234, 231, 225, 0.04);
+      pointer-events: none;
+    }
+    #s1-inner {
+      position: absolute;
+      left: 200px;
+      right: 200px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    #s1-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #8ba3bd;
+      margin-bottom: 44px;
+    }
+    #s1-title {
+      font-size: 130px;
+      line-height: 1.03;
+      letter-spacing: -0.015em;
+      font-weight: 400;
+      max-width: 1500px;
+    }
+    #s1-title .w {
+      display: inline-block;
+      margin-right: 0.18em;
+    }
+    #s1-title .em {
+      font-style: italic;
+      color: #8ba3bd;
+    }
+    #s1-rule {
+      margin-top: 60px;
+      width: 440px;
+      height: 2px;
+      transform-origin: left center;
+      background: linear-gradient(90deg, #8ba3bd 0%, rgba(139, 163, 189, 0) 100%);
+    }
+  </style>
+  <div id="root" data-composition-id="scene-open" data-width="1920" data-height="1080">
+    <div
+      id="s1-clip"
+      class="clip"
+      data-start="0"
+      data-duration="8"
+      data-track-index="1"
+      style="position: absolute; inset: 0"
+    >
+      <div id="s1-ghost" data-layout-ignore>sadness</div>
+      <div id="s1-inner">
+        <div id="s1-kicker">01 &mdash; What it is</div>
+        <h1 id="s1-title">
+          <span class="w">Depression</span><span class="w">isn&rsquo;t</span
+          ><span class="w">just</span><span class="w em">sadness.</span>
+        </h1>
+        <div id="s1-rule"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s1-kicker", { y: 14 }, { y: 0, duration: 0.7, ease: "power3.out" }, 0);
+    tl.fromTo("#s1-ghost", { x: 50 }, { x: -60, duration: 8, ease: "none" }, 0);
+    tl.fromTo(
+      "#s1-title .w",
+      { opacity: 0, filter: "blur(12px)", y: 18 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.95, stagger: 0.2, ease: "power4.out" },
+      0.65,
+    );
+    tl.fromTo("#s1-rule", { scaleX: 0 }, { scaleX: 1, duration: 2.6, ease: "power2.inOut" }, 2.3);
+    tl.to("#s1-rule", { opacity: 0.3, duration: 2.0, ease: "power2.out" }, 4.9);
+    tl.to("#s1-inner", { opacity: 0, filter: "blur(7px)", duration: 0.7, ease: "power2.in" }, 7.0);
+    tl.to("#s1-ghost", { opacity: 0, duration: 0.7, ease: "power2.in" }, 7.0);
+    window.__timelines["scene-open"] = tl;
+  </script>
+</template>

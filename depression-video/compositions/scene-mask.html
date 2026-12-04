@@ -1,0 +1,135 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 26%, rgba(139, 163, 189, 0.09) 0%, rgba(11, 13, 16, 0) 55%),
+        #0b0d10;
+      color: #eae7e1;
+      font-family: "EB Garamond", Georgia, serif;
+    }
+    #s3-head {
+      position: absolute;
+      left: 200px;
+      right: 200px;
+      top: 190px;
+      text-align: center;
+    }
+    #s3-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #8ba3bd;
+      margin-bottom: 34px;
+    }
+    #s3-title {
+      font-size: 92px;
+      line-height: 1.1;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+    }
+    #s3-title .w {
+      display: inline-block;
+      margin-right: 0.14em;
+    }
+    #s3-title .em {
+      font-style: italic;
+      color: #8ba3bd;
+    }
+    #s3-week {
+      position: absolute;
+      left: 50%;
+      top: 640px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: flex-end;
+      gap: 62px;
+      height: 300px;
+    }
+    .s3-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+    }
+    .s3-bar {
+      width: 10px;
+      height: 240px;
+      border-radius: 5px;
+      transform-origin: bottom center;
+      background: linear-gradient(180deg, #8ba3bd 0%, rgba(139, 163, 189, 0.28) 100%);
+    }
+    .s3-label {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.12em;
+      color: rgba(234, 231, 225, 0.62);
+    }
+    #s3-bar-3 {
+      background: linear-gradient(180deg, #4a5563 0%, rgba(74, 85, 99, 0.18) 100%);
+    }
+  </style>
+  <div id="root" data-composition-id="scene-mask" data-width="1920" data-height="1080">
+    <div
+      id="s3-clip"
+      class="clip"
+      data-start="0"
+      data-duration="8"
+      data-track-index="1"
+      style="position: absolute; inset: 0"
+    >
+      <div id="s3-head">
+        <div id="s3-kicker">03 &mdash; What it hides behind</div>
+        <h1 id="s3-title">
+          <span class="w">It</span><span class="w">can</span><span class="w">hide</span
+          ><span class="w">behind</span><span class="w">an</span
+          ><span class="w em">ordinary day.</span>
+        </h1>
+      </div>
+      <div id="s3-week">
+        <div class="s3-day"><div id="s3-bar-1" class="s3-bar"></div><div class="s3-label">M</div></div>
+        <div class="s3-day"><div id="s3-bar-2" class="s3-bar"></div><div class="s3-label">T</div></div>
+        <div class="s3-day"><div id="s3-bar-3" class="s3-bar"></div><div class="s3-label">W</div></div>
+        <div class="s3-day"><div id="s3-bar-4" class="s3-bar"></div><div class="s3-label">T</div></div>
+        <div class="s3-day"><div id="s3-bar-5" class="s3-bar"></div><div class="s3-label">F</div></div>
+        <div class="s3-day"><div id="s3-bar-6" class="s3-bar"></div><div class="s3-label">S</div></div>
+        <div class="s3-day"><div id="s3-bar-7" class="s3-bar"></div><div class="s3-label">S</div></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#s3-kicker",
+      { opacity: 0, y: 14 },
+      { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" },
+      0.25,
+    );
+    tl.fromTo(
+      "#s3-title .w",
+      { opacity: 0, filter: "blur(10px)", y: 14 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.85, stagger: 0.14, ease: "power4.out" },
+      0.6,
+    );
+    tl.fromTo(
+      ".s3-bar",
+      { scaleY: 0 },
+      { scaleY: 1, duration: 0.9, stagger: 0.09, ease: "power3.out" },
+      1.5,
+    );
+    tl.fromTo(
+      ".s3-label",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.5, stagger: 0.09, ease: "power2.out" },
+      1.9,
+    );
+    tl.to("#s3-bar-3", { scaleY: 0.42, duration: 1.1, ease: "power2.inOut" }, 4.2);
+    tl.to("#s3-bar-3", { opacity: 0.55, duration: 1.1, ease: "power2.inOut" }, 4.2);
+    tl.to("#s3-head", { opacity: 0, filter: "blur(7px)", duration: 0.7, ease: "power2.in" }, 7.0);
+    tl.to("#s3-week", { opacity: 0, duration: 0.7, ease: "power2.in" }, 7.0);
+    window.__timelines["scene-mask"] = tl;
+  </script>
+</template>

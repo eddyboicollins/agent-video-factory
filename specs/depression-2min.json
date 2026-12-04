@@ -1,0 +1,184 @@
+{
+  "slug": "depression-2min",
+  "title": "Understanding Depression — It's Not Just Sadness",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "lang": "en",
+  "voice": "af_heart",
+  "speed": 0.95,
+  "theme": {
+    "bg": "#0A0C0F",
+    "fg": "#E8E6E1",
+    "muted": "#8B9AAB",
+    "accent": "#D9A066",
+    "surface": "#14171C",
+    "hairline": "rgba(255,255,255,0.08)"
+  },
+  "scenes": [
+    {
+      "id": "01-open",
+      "type": "stock",
+      "say": "Depression is not just sadness.",
+      "caption": "Depression is not just sadness.",
+      "query": "person sitting alone window dark room",
+      "captionPos": "lower"
+    },
+    {
+      "id": "02-weight",
+      "type": "stock",
+      "say": "It is a weight that makes ordinary things feel impossible.",
+      "caption": "It is a weight that makes ordinary things feel impossible.",
+      "query": "heavy burden tired person morning",
+      "kicker": "The feeling",
+      "headline": "A weight that won't lift",
+      "sub": "Even getting out of bed becomes a mountain",
+      "align": "left",
+      "captionPos": "lower"
+    },
+    {
+      "id": "03-mask",
+      "type": "stock",
+      "say": "Many people hide it behind a smile that never reaches their eyes.",
+      "caption": "Many people hide it behind a smile that never reaches their eyes.",
+      "query": "person smiling but sad eyes",
+      "kicker": "The mask",
+      "headline": "High-functioning depression",
+      "sub": "You can be successful and still be drowning",
+      "align": "center",
+      "captionPos": "lower"
+    },
+    {
+      "id": "04-brain",
+      "type": "stock",
+      "say": "It changes how your brain processes reward and motivation.",
+      "caption": "It changes how your brain processes reward and motivation.",
+      "query": "brain neural network abstract",
+      "panelTitle": "What happens inside",
+      "rows": [
+        { "label": "Dopamine", "value": "Drops sharply" },
+        { "label": "Serotonin", "value": "Regulation impaired" },
+        { "label": "Prefrontal cortex", "value": "Less active" }
+      ],
+      "badge": "Real biology",
+      "captionPos": "lower"
+    },
+    {
+      "id": "05-not-weakness",
+      "type": "stock",
+      "say": "Depression is not a character flaw or personal weakness.",
+      "caption": "Depression is not a character flaw or personal weakness.",
+      "query": "strong person determined face",
+      "kicker": "The truth",
+      "headline": "Not weakness. Illness.",
+      "sub": "Like diabetes or asthma — it has a biological basis",
+      "align": "left",
+      "captionPos": "lower"
+    },
+    {
+      "id": "06-stats",
+      "type": "metric",
+      "say": "Over 280 million people worldwide live with depression.",
+      "caption": "Over 280 million people worldwide live with depression.",
+      "value": "280M+",
+      "label": "People affected globally",
+      "captionPos": "lower"
+    },
+    {
+      "id": "07-age",
+      "type": "stock",
+      "say": "It can start at any age — childhood, teens, adulthood, or later life.",
+      "caption": "It can start at any age — childhood, teens, adulthood, or later life.",
+      "query": "diverse ages people thinking",
+      "captionPos": "lower"
+    },
+    {
+      "id": "08-triggers",
+      "type": "stock",
+      "say": "Sometimes there is a clear trigger — loss, trauma, major change.",
+      "caption": "Sometimes there is a clear trigger — loss, trauma, major change.",
+      "query": "life changes grief loss",
+      "kicker": "Triggers",
+      "headline": "Not always a reason",
+      "sub": "And sometimes it arrives without invitation",
+      "align": "center",
+      "captionPos": "lower"
+    },
+    {
+      "id": "09-physical",
+      "type": "stock",
+      "say": "It lives in the body too — sleep, appetite, energy, pain.",
+      "caption": "It lives in the body too — sleep, appetite, energy, pain.",
+      "query": "person tired physical exhaustion",
+      "panelTitle": "Body keeps the score",
+      "rows": [
+        { "label": "Sleep", "value": "Too much or too little" },
+        { "label": "Appetite", "value": "Gone or constant" },
+        { "label": "Energy", "value": "Heavy, leaden limbs" },
+        { "label": "Pain", "value": "Real, unexplained aches" }
+      ],
+      "badge": "Somatic symptoms",
+      "captionPos": "lower"
+    },
+    {
+      "id": "10-isolation",
+      "type": "stock",
+      "say": "The hardest part: it tells you that no one understands.",
+      "caption": "The hardest part: it tells you that no one understands.",
+      "query": "person alone isolated dark",
+      "kicker": "The lie",
+      "headline": "You are not alone",
+      "sub": "That voice is the illness, not the truth",
+      "align": "left",
+      "captionPos": "lower"
+    },
+    {
+      "id": "11-treatment",
+      "type": "stock",
+      "say": "Depression is treatable — therapy, medication, lifestyle, or all three.",
+      "caption": "Depression is treatable — therapy, medication, lifestyle, or all three.",
+      "query": "therapy counseling supportive",
+      "panelTitle": "Paths to healing",
+      "rows": [
+        { "label": "CBT / Therapy", "value": "Rewires thought patterns" },
+        { "label": "Medication", "value": "Restores chemical balance" },
+        { "label": "Movement", "value": "Even 10 minutes helps" },
+        { "label": "Connection", "value": "Breaks the isolation" }
+      ],
+      "badge": "Evidence-based",
+      "captionPos": "lower"
+    },
+    {
+      "id": "12-small-steps",
+      "type": "stock",
+      "say": "Recovery is not a straight line — it is small steps, repeated.",
+      "caption": "Recovery is not a straight line — it is small steps, repeated.",
+      "query": "small steps progress sunrise",
+      "kicker": "The journey",
+      "headline": "One day at a time",
+      "sub": "Progress that feels invisible is still progress",
+      "align": "center",
+      "captionPos": "lower"
+    },
+    {
+      "id": "13-reach-out",
+      "type": "stock",
+      "say": "If this sounds like you, reach out — help exists and you matter.",
+      "caption": "If this sounds like you, reach out — help exists and you matter.",
+      "query": "person reaching out hands connection",
+      "headline": "988 Suicide & Crisis Lifeline",
+      "sub": "Call or text 988 (USA) • International: findahelpline.com",
+      "align": "center",
+      "captionPos": "lower"
+    },
+    {
+      "id": "14-close",
+      "type": "end",
+      "say": "You are not broken, you are healing, and you do not have to do it alone.",
+      "caption": "You are not broken, you are healing, and you do not have to do it alone.",
+      "headline": "You are not broken",
+      "sub": "You are healing. You are not alone.",
+      "captionPos": "lower"
+    }
+  ]
+}

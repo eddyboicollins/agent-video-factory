@@ -1,0 +1,124 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 52%, rgba(217, 160, 102, 0.06) 0%, rgba(11, 13, 16, 0) 60%),
+        #0b0d10;
+      color: #eae7e1;
+      font-family: "EB Garamond", Georgia, serif;
+    }
+    #s5-glow {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 1200px;
+      height: 1200px;
+      margin-left: -600px;
+      margin-top: -600px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle at center,
+        rgba(217, 160, 102, 0.32) 0%,
+        rgba(217, 160, 102, 0.12) 32%,
+        rgba(217, 160, 102, 0) 68%
+      );
+      transform-origin: center;
+    }
+    #s5-inner {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      width: 1600px;
+    }
+    #s5-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #d9a066;
+      margin-bottom: 50px;
+    }
+    #s5-line1,
+    #s5-line2 {
+      font-size: 122px;
+      line-height: 1.1;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+    }
+    #s5-line1 .w,
+    #s5-line2 .w {
+      display: inline-block;
+      margin-right: 0.18em;
+    }
+    #s5-line2 {
+      margin-top: 16px;
+      font-style: italic;
+      color: #d9a066;
+    }
+    #s5-call {
+      margin-top: 64px;
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(234, 231, 225, 0.6);
+    }
+  </style>
+  <div id="root" data-composition-id="scene-hope" data-width="1920" data-height="1080">
+    <div
+      id="s5-clip"
+      class="clip"
+      data-start="0"
+      data-duration="8"
+      data-track-index="1"
+      style="position: absolute; inset: 0"
+    >
+      <div id="s5-glow"></div>
+      <div id="s5-inner">
+        <div id="s5-kicker">05 &mdash; There is help</div>
+        <h1 id="s5-line1"><span class="w">It&rsquo;s</span><span class="w">treatable.</span></h1>
+        <h1 id="s5-line2"><span class="w">You&rsquo;re</span><span class="w">not</span><span class="w">alone.</span></h1>
+        <div id="s5-call">Talk to someone. Ask for help.</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#s5-glow",
+      { opacity: 0, scale: 0.55 },
+      { opacity: 1, scale: 1.12, duration: 3.4, ease: "power2.out" },
+      0.1,
+    );
+    tl.fromTo(
+      "#s5-kicker",
+      { opacity: 0, y: 14 },
+      { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" },
+      0.4,
+    );
+    tl.fromTo(
+      "#s5-line1 .w",
+      { opacity: 0, filter: "blur(12px)", y: 18 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 1.0, stagger: 0.18, ease: "power4.out" },
+      0.8,
+    );
+    tl.fromTo(
+      "#s5-line2 .w",
+      { opacity: 0, filter: "blur(14px)", y: 22 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 1.05, stagger: 0.16, ease: "power4.out" },
+      2.3,
+    );
+    tl.fromTo(
+      "#s5-call",
+      { opacity: 0, y: 12 },
+      { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" },
+      4.2,
+    );
+    window.__timelines["scene-hope"] = tl;
+  </script>
+</template>

@@ -1,0 +1,13 @@
+{
+  "name": "snipsound-tts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Programmatic TTS for snipsound.com — drives the real in-browser Kokoro/Piper/Phonon pipeline headlessly",
+  "type": "module",
+  "main": "snipsound-tts.js",
+  "scripts": {
+    "voices": "node snipsound-tts.js voices",
+    "speak": "node snipsound-tts.js speak"
+  },
+  "engines": { "node": ">=22" }
+}

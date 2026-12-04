@@ -1,0 +1,14 @@
+{
+  "name": "pexels-scraper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency scraper for pexels.com photos & videos (aspect ratio, fps, renditions, EXIF, file size)",
+  "type": "module",
+  "main": "pexels-scraper.js",
+  "scripts": {
+    "start": "node pexels-scraper.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

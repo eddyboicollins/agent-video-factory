@@ -1,0 +1,104 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 46%, rgba(139, 163, 189, 0.1) 0%, rgba(11, 13, 16, 0) 58%),
+        #0b0d10;
+      color: #eae7e1;
+      font-family: "EB Garamond", Georgia, serif;
+    }
+    #s4-inner {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      width: 1600px;
+    }
+    #s4-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: #8ba3bd;
+      margin-bottom: 54px;
+    }
+    #s4-line1,
+    #s4-line2 {
+      font-size: 118px;
+      line-height: 1.12;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+    }
+    #s4-line1 .w,
+    #s4-line2 .w {
+      display: inline-block;
+      margin-right: 0.18em;
+    }
+    #s4-line2 {
+      margin-top: 18px;
+      font-style: italic;
+      color: #d9a066;
+    }
+    .s4-strike-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    #s4-strike {
+      position: absolute;
+      left: -1.5%;
+      top: 54%;
+      width: 103%;
+      height: 4px;
+      border-radius: 2px;
+      background: #8ba3bd;
+      transform-origin: left center;
+    }
+  </style>
+  <div id="root" data-composition-id="scene-illness" data-width="1920" data-height="1080">
+    <div
+      id="s4-clip"
+      class="clip"
+      data-start="0"
+      data-duration="8"
+      data-track-index="1"
+      style="position: absolute; inset: 0"
+    >
+      <div id="s4-inner">
+        <div id="s4-kicker">04 &mdash; What it is not</div>
+        <h1 id="s4-line1">
+          <span class="w">Not</span><span class="w">a</span
+          ><span class="w s4-strike-wrap"><span>weakness.</span><span id="s4-strike"></span></span>
+        </h1>
+        <h1 id="s4-line2"><span class="w">An</span><span class="w">illness.</span></h1>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#s4-kicker",
+      { opacity: 0, y: 14 },
+      { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" },
+      0.2,
+    );
+    tl.fromTo(
+      "#s4-line1 .w",
+      { opacity: 0, filter: "blur(12px)", y: 16 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.9, stagger: 0.18, ease: "power4.out" },
+      0.5,
+    );
+    tl.fromTo("#s4-strike", { scaleX: 0 }, { scaleX: 1, duration: 0.85, ease: "power3.inOut" }, 1.9);
+    tl.fromTo(
+      "#s4-line2 .w",
+      { opacity: 0, filter: "blur(14px)", y: 20 },
+      { opacity: 1, filter: "blur(0px)", y: 0, duration: 1.0, stagger: 0.16, ease: "power4.out" },
+      2.9,
+    );
+    tl.to("#s4-inner", { opacity: 0, filter: "blur(7px)", duration: 0.7, ease: "power2.in" }, 7.0);
+    window.__timelines["scene-illness"] = tl;
+  </script>
+</template>
