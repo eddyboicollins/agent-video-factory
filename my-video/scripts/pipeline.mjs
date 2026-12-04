@@ -185,6 +185,77 @@ if (!spec.scenes.length) {
   process.exit(1);
 }
 
+// ---------------------------------------------------------------- sanitize spec
+// Cheap agents guess field types. Never let an optional field crash the build:
+// drop/coerce invalid values with a precise warning instead.
+const PATH_FIELDS = ["logo", "src", "voFile", "query"];
+const TEXT_FIELDS = [
+  "say", "caption", "kicker", "headline", "sub", "panelTitle", "badge",
+  "label", "value", "cta", "title", "pageUrl", "align", "captionPos",
+  "bg", "fg", "muted", "accent",
+];
+const specIssues = [];
+for (const scene of spec.scenes) {
+  if (typeof scene.type !== "string" || !scene.type.trim()) {
+    specIssues.push(`scene "${scene.id}" has no valid type - using "text"`);
+    scene.type = "text";
+  }
+  for (const key of PATH_FIELDS) {
+    const v = scene[key];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") {
+      const hint =
+        key === "logo"
+          ? `logo must be a path string (e.g. "brand/logo-dark.png"), not ${JSON.stringify(v)} - ignoring it`
+          : `${key} must be a string, not ${JSON.stringify(v)} - ignoring it`;
+      specIssues.push(`scene "${scene.id}": ${hint}`);
+      delete scene[key];
+    }
+  }
+  for (const key of TEXT_FIELDS) {
+    const v = scene[key];
+    if (v === undefined || v === null) continue;
+    if (typeof v === "string") continue;
+    if (typeof v === "number") {
+      scene[key] = String(v);
+      specIssues.push(`scene "${scene.id}": ${key} was a number - coerced to "${v}"`);
+    } else {
+      specIssues.push(`scene "${scene.id}": ${key} must be text, not ${JSON.stringify(v)} - ignoring it`);
+      delete scene[key];
+    }
+  }
+  if (scene.stockId !== undefined && scene.stockId !== null) {
+    const ok = typeof scene.stockId === "number" || (typeof scene.stockId === "string" && scene.stockId.trim());
+    if (!ok) {
+      specIssues.push(`scene "${scene.id}": stockId must be a number or string - ignoring it`);
+      delete scene.stockId;
+    }
+  }
+  if (scene.rows !== undefined && !Array.isArray(scene.rows)) {
+    specIssues.push(`scene "${scene.id}": rows must be an array - ignoring it`);
+    delete scene.rows;
+  }
+  if (scene.duration !== undefined && typeof scene.duration !== "number") {
+    specIssues.push(`scene "${scene.id}": duration must be a number - ignoring it`);
+    delete scene.duration;
+  }
+}
+if (spec.music && typeof spec.music.src !== "string") {
+  specIssues.push(`music.src must be a path string - ignoring the music bed`);
+  delete spec.music;
+}
+for (const key of ["bg", "fg", "muted", "accent", "surface", "hairline"]) {
+  if (spec.theme[key] !== undefined && typeof spec.theme[key] !== "string") {
+    specIssues.push(`theme.${key} must be a string - using the default`);
+    spec.theme[key] = DEFAULT_THEME[key];
+  }
+}
+if (specIssues.length) {
+  warn(`spec fixes applied (${specIssues.length}):`);
+  for (const msg of specIssues) warn(`  - ${msg}`);
+  warn(`  edit the spec to silence these; the build continues.`);
+}
+
 // One sentence = one scene. This is what keeps the edit moving: every spoken
 // sentence gets its own shot, caption timing, and (for stock) its own clip.
 const segmenter = new Intl.Segmenter(rawSpec.lang || "en", { granularity: "sentence" });

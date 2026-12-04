@@ -298,7 +298,7 @@ Any scene can override `bg`, `fg`, `muted`, `accent`. `surface` is the card fill
 | `panel` | Card / list / comparison | `panelTitle`, `rows:[{label,value,accent}]`, `badge`, `query` |
 | `split` | Before / after, two columns | `left`/`right` → `{title, items[], tone:"bad"\|"good"}`, `query` |
 | `metric` | One big number | `value`, `label`, `query` |
-| `end` | Closing card | `headline`, `sub`, `logo` (optional), `src` |
+| `end` | Closing card | `headline`, `sub`, `logo` (optional **path string**), `src` |
 
 ### Common scene fields
 
@@ -444,8 +444,9 @@ Steps:
 2. Write one scene per sentence. Every scene needs a Pexels `query`.
 3. Pick scene types that fit: stock / text / panel / split / metric / end.
 4. Theme: one accent colour, dark ground, real typography. No emoji, gradients, glows, or fake claims.
-5. Render: npm run make -- specs/<slug>.json
-6. Confirm the MP4 exists at outputs/<slug>/video/<slug>-<wxh>.mp4 and has audio.
+5. Field types matter: `logo`, `src`, `query` are strings; `rows` is an array; `duration` is a number. (`logo`, if used, is a path like "brand/logo-dark.png" — never `true`.)
+6. Render: npm run make -- specs/<slug>.json
+7. Confirm the MP4 exists at outputs/<slug>/video/<slug>-<wxh>.mp4 and has audio.
 
 Rules: one sentence per scene; every scene changes the visual; TTS is always snipsound (never qwen);
 Pexels is always used; captions are always on. If a `say` runs over ~9 s, split it into two scenes.
@@ -524,6 +525,7 @@ Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<sl
 | Render slow / OOM | Close other Chromium apps; lower Remotion `--concurrency` |
 | Re-render regenerates TTS | It shouldn't — but use `--no-tts` to force reuse |
 | Captions look off | Ensure Python deps installed; check `my-video/src/captions.ts` |
+| A spec field has the wrong type (e.g. `"logo": true`) | The loader ignores/coerces invalid optional fields and prints a `spec fixes applied` warning — the build continues. Fix the warning to silence it. |
 
 ---
 
