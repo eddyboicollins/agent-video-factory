@@ -14,8 +14,10 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
+const require = createRequire(import.meta.url);
 const root = path.dirname(fileURLToPath(import.meta.url));
 const isWin = process.platform === "win32";
 const argv = new Set(process.argv.slice(2));
@@ -162,6 +164,15 @@ else bad("Browser (TTS + render)", "install Chrome/Edge/Brave, or set SNIPSOUND_
 // ---------------------------------------------------------------- FFmpeg (optional)
 let ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH;
 if (ffmpeg && !exists(ffmpeg)) ffmpeg = null;
+// npm-installed FFmpeg (portable, no system PATH needed)
+if (!ffmpeg) {
+  try {
+    const p = require("@ffmpeg-installer/ffmpeg").path;
+    if (p && exists(p)) ffmpeg = p;
+  } catch {
+    /* package not installed */
+  }
+}
 if (!ffmpeg) {
   const probe = run("ffmpeg", ["-version"]);
   if (probe.status === 0) ffmpeg = "ffmpeg (on PATH)";

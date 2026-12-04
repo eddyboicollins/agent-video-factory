@@ -14,5 +14,9 @@
     "make": "node make.mjs",
     "studio": "npm --prefix my-video run dev",
     "lint": "npm --prefix my-video run lint"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@ffprobe-installer/ffprobe": "^2.1.2"
   }
 }

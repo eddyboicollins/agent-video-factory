@@ -1,15 +1,28 @@
 # HyperFrames × TTS × Pexels — AIO Video Maker
 
-**One repo. A JSON brief in, a finished captioned MP4 out.**
+**Two engines, one repo.** A JSON brief becomes a narrated, captioned MP4 (Remotion). Or an HTML composition becomes a cinematic motion piece (HyperFrames). Local TTS, Pexels B-roll, no API keys.
 
-Local AI voiceover (snipsound), real stock B-roll (Pexels), word-by-word captions (Whisper), and a deterministic Remotion render — all on your machine, **no API keys, no cloud, no subscriptions**.
-
-- 🎙️ **TTS always** — every scene is narrated with snipsound (Kokoro/Piper/Phonon in a real browser)
-- 🎥 **Pexels always** — every scene gets real B-roll, credited automatically
-- 💬 **Captions always** — word-level, timed to the voice
-- 🎨 **Design system built in** — one accent, dark ground, real typography, safe areas
+- 🎬 **HyperFrames** — cinematic titles, kinetic type, motion graphics (HTML/CSS/GSAP)
+- 🎞️ **Remotion** — narrated videos, Pexels B-roll, word captions, long-form, data
+- 🎙️ **TTS always** — snipsound (Kokoro/Piper/Phonon in a real browser)
+- 🎥 **Pexels always** — real B-roll, credited automatically (Remotion)
+- 💬 **Captions always** — word-level, timed to the voice (Remotion)
+- 🔧 **Zero system setup** — `npm install` brings the engine, the Python env (if Python exists), and FFmpeg
 - 🤖 **Agent-ready** — one `README.md` teaches a human *and* an AI agent how to run it
-- 📐 **Any topic, any length** — 9:16 vertical or 16:9 horizontal
+
+---
+
+## Which engine?
+
+| Request sounds like… | Engine | Command |
+|---|---|---|
+| "cinematic", "intro", "title", "kinetic type", "motion graphics", short, no narration | **HyperFrames** | `npm run make -- --engine hyperframes depression-video` |
+| "voiceover", "narrate", "stock footage", "Pexels", "captions", "explainer", "long-form", "data" | **Remotion** | `npm run make -- specs/my-topic.json` |
+| both (narrated body + cinematic hero) | **Both** | Remotion body + HyperFrames intro, stitch with FFmpeg |
+
+`make.mjs` auto-detects: a `.json` target runs Remotion; a folder with `hyperframes.json` runs HyperFrames. Override with `--engine remotion|hyperframes`.
+
+HyperFrames needs FFmpeg — **`npm install` provides it** (`@ffmpeg-installer`), no manual PATH edits.
 
 ---
 
@@ -18,13 +31,14 @@ Local AI voiceover (snipsound), real stock B-roll (Pexels), word-by-word caption
 ```bash
 git clone https://github.com/eddyboicollins/hyperframes-tts-pexels-AIO-vid-maker.git
 cd hyperframes-tts-pexels-AIO-vid-maker
-npm install          # engine + .venv + browser/FFmpeg checks
-npm run make -- specs/example-9x16.json
+npm install          # engine + Python venv (if Python) + FFmpeg
+npm run make -- specs/example-9x16.json          # Remotion
+# or: npm run make -- --engine hyperframes depression-video
 ```
 
-Output: `outputs/<slug>/video/<slug>-<wxh>.mp4`
+Output: `outputs/<slug>/video/<slug>-<wxh>.mp4` (Remotion) or `depression-video/renders/*.mp4` (HyperFrames).
 
-**Node is required. Python is optional but recommended** — `npm install` sets it up automatically when Python is present. **TTS = snipsound always. Pexels = always. Captions = always.**
+**Node is required. Python is optional but recommended. FFmpeg is installed automatically via npm.** TTS = snipsound always. Pexels = always (Remotion). Captions = always (Remotion).
 
 **AI agent?** Jump to [For AI agents](#for-ai-agents--copy-this-prompt) and paste the prompt. It is written so even a small model can follow it.
 
@@ -32,27 +46,30 @@ Output: `outputs/<slug>/video/<slug>-<wxh>.mp4`
 
 ## Table of contents
 
-1. [What it does](#what-it-does)
-2. [Requirements](#requirements)
-3. [Install (clone → run in ~5 min)](#install)
-4. [Quick start](#quick-start)
-5. [How the pipeline works](#how-the-pipeline-works)
-6. [The spec format](#the-spec-format)
-7. [TTS — always snipsound](#tts--always-snipsound)
-8. [Pexels — always real footage](#pexels--always-real-footage)
-9. [Design guide (the power of design)](#design-guide-the-power-of-design)
-10. [For AI agents — copy this prompt](#for-ai-agents--copy-this-prompt)
-11. [Strict rules](#strict-rules)
-12. [Output layout](#output-layout)
-13. [Troubleshooting](#troubleshooting)
-14. [What lives where](#what-lives-where)
-15. [Licenses & credits](#licenses--credits)
+1. [Which engine?](#which-engine)
+2. [What it does](#what-it-does)
+3. [Requirements](#requirements)
+4. [Install](#install)
+5. [Quick start](#quick-start)
+6. [How the pipeline works](#how-the-pipeline-works)
+7. [The spec format](#the-spec-format)
+8. [TTS — always snipsound](#tts--always-snipsound)
+9. [Pexels — always real footage](#pexels--always-real-footage)
+10. [Design guide (the power of design)](#design-guide-the-power-of-design)
+11. [For AI agents — copy this prompt](#for-ai-agents--copy-this-prompt)
+12. [Strict rules](#strict-rules)
+13. [Output layout](#output-layout)
+14. [Troubleshooting](#troubleshooting)
+15. [What lives where](#what-lives-where)
+16. [Licenses & credits](#licenses--credits)
 
 ---
 
 ## What it does
 
-You write **one JSON spec**: a title, a theme, and a list of scenes. Each scene is **one sentence** plus a Pexels search query. The pipeline then:
+Two ways to make a video from the same repo.
+
+**Remotion — narrated (TTS + Pexels + captions).** You write one JSON spec: a title, a theme, and a list of scenes. Each scene is one sentence plus a Pexels search query. The pipeline then:
 
 1. **Generates the voiceover** for every sentence (snipsound, local, no key)
 2. **Trims dead air** and measures each clip's real length
@@ -65,7 +82,13 @@ You write **one JSON spec**: a title, a theme, and a list of scenes. Each scene 
 spec.json  ──►  TTS  ──►  tighten  ──►  captions  ──►  Pexels  ──►  render  ──►  MP4
 ```
 
-No hand-timed scenes. No manual editing. The **voice decides the fate of the video** — each shot lasts exactly as long as its narration.
+No hand-timed scenes. The **voice decides the fate of the video** — each shot lasts exactly as long as its narration.
+
+**HyperFrames — cinematic (HTML → MP4).** You (or an agent) write an HTML/CSS/GSAP composition. HyperFrames seeks a paused timeline frame by frame, so every render is identical. Best for titles, kinetic type, motion graphics, and short hero pieces. Template: `depression-video/`.
+
+```
+index.html + compositions/  ──►  hyperframes render  ──►  MP4
+```
 
 ---
 
@@ -76,7 +99,7 @@ No hand-timed scenes. No manual editing. The **voice decides the fate of the vid
 | **Node.js 22+** (`^20.19 \|\| ^22.13 \|\| >=24`) | Runs the pipeline + Remotion | Required |
 | **Chrome, Edge, or Brave** | snipsound drives a real browser; Remotion renders in Chromium | Required |
 | **Python 3.10+** | Trims dead air + Whisper word timings | **Strongly recommended** (without it, audio isn't trimmed and captions fall back to proportional timing) |
-| **FFmpeg** | Only needed for the optional HyperFrames demo / manual checks | Not needed for the main TTS+Pexels pipeline (Remotion ships its own binaries) |
+| **FFmpeg** | HyperFrames render | **Installed automatically via npm** (`@ffmpeg-installer`); no system install |
 
 **No API keys.** The Pexels scraper and snipsound TTS talk to public sites directly.
 
@@ -100,7 +123,7 @@ npm install
 | Creates `.venv` + `pip install numpy soundfile librosa torch transformers` | existing `.venv` + deps | skips Python (video still renders) |
 | Checks the Node version | — | warns |
 | Detects Chrome / Edge / Brave | first match | prints the fix |
-| Detects FFmpeg | PATH / env / bundled demo | notes it is optional |
+| Installs FFmpeg (`@ffmpeg-installer` + `@ffprobe-installer`) | existing npm binaries | downloads them |
 
 ### 2. Verify any time
 
@@ -123,19 +146,15 @@ snipsound auto-detects Chrome / Edge / Brave. Set `SNIPSOUND_BROWSER` if yours i
 SNIPSOUND_BROWSER="C:\path\to\chrome.exe" node make.mjs specs/example-9x16.json
 ```
 
-### 5. FFmpeg (optional — HyperFrames demo only)
+### 5. FFmpeg (automatic)
 
-If you want to render the bundled HyperFrames cinematic demo, install FFmpeg and point HyperFrames at it:
+**You do not install FFmpeg.** `npm install` brings `@ffmpeg-installer/ffmpeg` and `@ffprobe-installer/ffprobe`, and `make.mjs` points HyperFrames at them automatically:
 
-**Windows:**
-
-```powershell
-# Download a build from https://www.gyan.dev/ffmpeg/builds/ and extract it, then:
-$env:HYPERFRAMES_FFMPEG_PATH = "C:\path\to\ffmpeg\bin\ffmpeg.exe"
-$env:HYPERFRAMES_FFPROBE_PATH = "C:\path\to\ffmpeg\bin\ffprobe.exe"
+```bash
+npm run make -- --engine hyperframes depression-video
 ```
 
-**macOS:** `brew install ffmpeg` · **Linux:** `sudo apt install ffmpeg`
+If you prefer your own build, set `HYPERFRAMES_FFMPEG_PATH` + `HYPERFRAMES_FFPROBE_PATH` and those win.
 
 ---
 
@@ -515,7 +534,7 @@ Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<sl
 
 | Symptom | Fix |
 |---|---|
-| `FFmpeg not found` (HyperFrames demo only) | Install FFmpeg and set `HYPERFRAMES_FFMPEG_PATH` + `HYPERFRAMES_FFPROBE_PATH` |
+| `FFmpeg not found` | Run `npm install` (installs `@ffmpeg-installer`), or set `HYPERFRAMES_FFMPEG_PATH` |
 | `no Chrome/Edge/Brave found` | Install one, or pass `--browser "C:\path\to\chrome.exe"` |
 | `python not found` / captions proportional | Install Python + deps, and pass an **absolute** `--python` path |
 | `spawn .venv\Scripts\python.exe ENOENT` | Use the absolute path (the pipeline runs from `my-video/`) |
@@ -552,22 +571,26 @@ Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<sl
 ├── .venv/                     # Python env (git-ignored)
 ├── .agents/                   # agent skill notes (optional)
 ├── scripts/                   # helper scripts
-└── depression-video/          # optional HyperFrames cinematic demo (FFmpeg)
+└── depression-video/          # HyperFrames engine template (cinematic)
 ```
 
-### Optional: HyperFrames cinematic demo
+### HyperFrames engine template
 
-`depression-video/` is a self-contained **HyperFrames** project (HTML→MP4, 40 s, 16:9) showing the other toolchain — great for titles, kinetic type, or fully code-driven motion.
+`depression-video/` is a self-contained **HyperFrames** project (HTML→MP4, 40 s, 16:9) — great for titles, kinetic type, or fully code-driven motion. Copy it, edit `index.html` + `compositions/`, and render.
 
-It needs **FFmpeg** on `PATH`, or `HYPERFRAMES_FFMPEG_PATH` / `HYPERFRAMES_FFPROBE_PATH` pointing at `ffmpeg`/`ffprobe`. The scripts call `npx hyperframes@0.10.15`, so there is nothing else to install:
+FFmpeg is provided by npm (`@ffmpeg-installer`) and wired by `make.mjs`. The reliable path:
 
 ```bash
-cd depression-video
-npx hyperframes@0.10.15 check
-npx hyperframes@0.10.15 render
+npm run make -- --engine hyperframes depression-video
 ```
 
-The main TTS+Pexels pipeline does **not** use HyperFrames or FFmpeg.
+You can point it at **any** HyperFrames project, inside or outside this repo:
+
+```bash
+npm run make -- --engine hyperframes "C:\path\to\my-hyperframes-project"
+```
+
+The router sets `HYPERFRAMES_FFMPEG_PATH` / `HYPERFRAMES_FFPROBE_PATH` for the child process, so `npx hyperframes` never has to find FFmpeg on your PATH.
 
 ---
 
