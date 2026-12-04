@@ -482,17 +482,31 @@ Report the output path when done.
 
 ## Output layout
 
+Every video folder is **self-contained** — the render plus everything that made it:
+
 ```
 outputs/<slug>/
-  script.txt                  # full narration
-  audio/<id>.wav              # tightened voiceover per scene
-  audio/vo-preview.wav        # stitched preview
   video/<slug>-<wxh>.mp4      # the deliverable
-  assets/<used clips>         # downloaded Pexels footage
-  assets/CREDITS.md           # photographer credits
+  script.txt                  # human-readable shot list + narration + credits
+  spec.json                   # the exact resolved spec that rendered
+  metadata.json               # voice, speed, fps, duration, node/python versions
+  captions.json               # word-level timings per scene
+  captions.srt                # portable subtitles (global timeline)
+  audio/
+    <id>.wav                  # tightened voiceover per scene
+    vo-preview.wav            # stitched narration preview
+    scripts.json              # spoken text per scene
+    raw/<id>.raw.wav          # raw snipsound TTS before trimming
+  assets/
+    <used pexels clips>       # the actual B-roll used
+    <logos>
+    CREDITS.md                # photographer credits
+  build/
+    spec.ts                   # engine spec source
+    captions.ts               # engine caption source
 ```
 
-Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<slug>/`, so re-renders skip TTS and downloads.
+Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<slug>/`, so re-renders skip TTS and downloads. `outputs/` itself is git-ignored.
 
 ---
 

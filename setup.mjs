@@ -74,6 +74,16 @@ if (exists(engineModules)) {
   else bad("Remotion engine", "install failed — run `npm install` manually");
 }
 
+// Ensure generated / ignored folders exist, so a fresh clone never trips on a
+// missing directory (src/generated, out, public/vo, public/stock).
+for (const d of ["my-video/src/generated", "my-video/out", "my-video/public/vo", "my-video/public/stock"]) {
+  try {
+    fs.mkdirSync(path.join(root, d), { recursive: true });
+  } catch {
+    /* ignore */
+  }
+}
+
 // ---------------------------------------------------------------- Python (optional)
 function findSystemPython() {
   const candidates = [];

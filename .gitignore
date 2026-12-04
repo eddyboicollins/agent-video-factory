@@ -10,11 +10,13 @@ __pycache__/
 
 # Generated renders and per-video assets
 outputs/
-my-video/out/
+my-video/out/*
+!my-video/out/.gitkeep
 my-video/.tmp/
 my-video/public/vo/
 my-video/public/stock/
-my-video/src/generated/
+my-video/src/generated/*
+!my-video/src/generated/.gitkeep
 my-video/src/captions.ts
 specs/*.resolved.json
 *.mp4
