@@ -9,4 +9,4 @@ Quick path:
 3. `npm run make -- specs/<slug>.json`
 4. output: `outputs/<slug>/video/<slug>-<wxh>.mp4`
 
-**TTS is always snipsound (never qwen). Pexels is always used. Captions are always on.**
+**TTS is always snipsound. Pexels is always used. Captions are always on.**

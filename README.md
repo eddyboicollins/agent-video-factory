@@ -322,7 +322,7 @@ Any scene can override `bg`, `fg`, `muted`, `accent`. `surface` is the card fill
 
 ## TTS — always snipsound
 
-**Policy: snipsound only. Never `qwen`.** (qwen needs an HF token and is a fallback for emergencies only.)
+**Policy: snipsound only.** It is local, needs no API key, and runs Kokoro / Piper / Phonon in a real browser.
 
 snipsound drives a **real headless browser** to run Kokoro / Piper / Phonon locally. No API key, no network calls with your text, 123 voices across 18 languages.
 
@@ -448,7 +448,7 @@ Steps:
 6. Render: npm run make -- specs/<slug>.json
 7. Confirm the MP4 exists at outputs/<slug>/video/<slug>-<wxh>.mp4 and has audio.
 
-Rules: one sentence per scene; every scene changes the visual; TTS is always snipsound (never qwen);
+Rules: one sentence per scene; every scene changes the visual; TTS is always snipsound;
 Pexels is always used; captions are always on. If a `say` runs over ~9 s, split it into two scenes.
 Report the output path when done.
 ```
@@ -472,7 +472,7 @@ Report the output path when done.
 2. **Every scene changes the visual.** New B-roll, new UI state, or a new number.
 3. **Captions are always on, word by word.** Never ship without captions.
 4. **Every scene gets Pexels B-roll** (`query`), even text/panel/metric scenes.
-5. **TTS is always snipsound.** Never qwen.
+5. **TTS is always snipsound.**
 6. **No dead air.** Shot length = voice length + 3 frames.
 7. **No promo by default.** A CTA/logo only when the brief is an ad.
 8. **Design with restraint.** One accent, real type, safe areas, no AI-slop tells.
@@ -546,7 +546,6 @@ Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<sl
 ├── tools/
 │   ├── pexels/pexels-scraper.js     # zero-dep B-roll scraper
 │   ├── tts/snipsound/               # local TTS (always use this)
-│   ├── tts/qwen/                    # fallback only — never in specs
 │   └── audio/pixabay/               # music / SFX scraper
 ├── my-video/                  # Remotion engine + pipeline + components
 ├── outputs/                   # finished videos (git-ignored)
