@@ -1,0 +1,47 @@
+{
+  "slug": "my-topic",
+  "title": "My Topic",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "lang": "en",
+  "voice": "af_heart",
+  "speed": 0.97,
+  "theme": {
+    "bg": "#0B0D12",
+    "fg": "#F4F6F8",
+    "muted": "#98A2B3",
+    "accent": "#3FA7D6",
+    "surface": "#151922",
+    "hairline": "rgba(255,255,255,0.10)"
+  },
+  "scenes": [
+    {
+      "id": "01-open",
+      "type": "stock",
+      "say": "Opening line, one sentence.",
+      "caption": "Opening line, one sentence.",
+      "query": "cinematic b-roll search",
+      "kicker": "Kicker",
+      "headline": "Headline",
+      "sub": "Supporting line.",
+      "align": "left"
+    },
+    {
+      "id": "02-point",
+      "type": "text",
+      "say": "Second point, one sentence.",
+      "caption": "Second point, one sentence.",
+      "query": "second b-roll search",
+      "headline": "The point"
+    },
+    {
+      "id": "03-close",
+      "type": "end",
+      "say": "Closing line, one sentence.",
+      "caption": "Closing line, one sentence.",
+      "headline": "Closing",
+      "sub": "One last line."
+    }
+  ]
+}

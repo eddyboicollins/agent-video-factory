@@ -8,8 +8,9 @@
     "node": "^20.19.0 || ^22.13.0 || >=24"
   },
   "scripts": {
-    "postinstall": "npm --prefix my-video install",
-    "setup": "npm --prefix my-video install",
+    "postinstall": "node setup.mjs --soft",
+    "setup": "node setup.mjs",
+    "doctor": "node setup.mjs --check",
     "make": "node make.mjs",
     "studio": "npm --prefix my-video run dev",
     "lint": "npm --prefix my-video run lint"

@@ -13,6 +13,23 @@ Local AI voiceover (snipsound), real stock B-roll (Pexels), word-by-word caption
 
 ---
 
+## TL;DR — 3 commands
+
+```bash
+git clone https://github.com/eddyboicollins/hyperframes-tts-pexels-AIO-vid-maker.git
+cd hyperframes-tts-pexels-AIO-vid-maker
+npm install          # engine + .venv + browser/FFmpeg checks
+npm run make -- specs/example-9x16.json
+```
+
+Output: `outputs/<slug>/video/<slug>-<wxh>.mp4`
+
+**Node is required. Python is optional but recommended** — `npm install` sets it up automatically when Python is present. **TTS = snipsound always. Pexels = always. Captions = always.**
+
+**AI agent?** Jump to [For AI agents](#for-ai-agents--copy-this-prompt) and paste the prompt. It is written so even a small model can follow it.
+
+---
+
 ## Table of contents
 
 1. [What it does](#what-it-does)
@@ -67,47 +84,43 @@ No hand-timed scenes. No manual editing. The **voice decides the fate of the vid
 
 ## Install
 
-### 1. Clone
+### 1. Clone + install
 
 ```bash
 git clone https://github.com/eddyboicollins/hyperframes-tts-pexels-AIO-vid-maker.git
 cd hyperframes-tts-pexels-AIO-vid-maker
-```
-
-### 2. Install Node packages
-
-```bash
 npm install
 ```
 
-The root `postinstall` installs the Remotion engine into `my-video/`. Nothing else needs npm packages — `tools/` is zero-dependency.
+`npm install` runs a **postinstall preflight** (`setup.mjs --soft`) that:
 
-### 3. Python (recommended)
+| Does automatically | Reuses if present | If missing |
+|---|---|---|
+| Installs the Remotion engine into `my-video/` | `my-video/node_modules` | installs it |
+| Creates `.venv` + `pip install numpy soundfile librosa torch transformers` | existing `.venv` + deps | skips Python (video still renders) |
+| Checks the Node version | — | warns |
+| Detects Chrome / Edge / Brave | first match | prints the fix |
+| Detects FFmpeg | PATH / env / bundled demo | notes it is optional |
 
-**Windows (PowerShell):**
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install numpy soundfile librosa torch transformers
-```
-
-**macOS / Linux:**
+### 2. Verify any time
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install numpy soundfile librosa torch transformers
+npm run doctor     # check only, installs nothing
+npm run setup      # check + install local bits (venv + deps)
 ```
 
-> `torch` is a large download (~130 MB+). It is only used for Whisper captions. If you skip Python, the video still renders — captions just use proportional timing and audio keeps its leading/trailing silence.
+### 3. Python (optional, auto-handled)
 
-### 4. Browser check
+If Python 3.10+ is on your PATH, `npm install` creates `.venv` and installs the deps for you. `make.mjs` then **auto-uses `.venv`** — you never pass `--python`.
 
-snipsound auto-detects Chrome / Edge / Brave. If yours is in a non-standard place, pass it explicitly:
+Without Python the video still renders; audio keeps its leading/trailing silence and captions use proportional timing instead of Whisper word timings.
+
+### 4. Browser (required for TTS + render)
+
+snipsound auto-detects Chrome / Edge / Brave. Set `SNIPSOUND_BROWSER` if yours is unusual:
 
 ```bash
-node tools/tts/snipsound/snipsound-tts.js speak "test" --browser "C:\path\to\chrome.exe"
+SNIPSOUND_BROWSER="C:\path\to\chrome.exe" node make.mjs specs/example-9x16.json
 ```
 
 ### 5. FFmpeg (optional — HyperFrames demo only)
@@ -134,11 +147,12 @@ cp specs/example-9x16.json specs/my-topic.json      # Windows: copy specs\exampl
 
 # 2. Edit slug, title, theme, and scenes (one sentence per scene)
 
-# 3. Render
-node make.mjs specs/my-topic.json --python "C:\absolute\path\to\.venv\Scripts\python.exe"
+# 3. Render — .venv is detected automatically
+npm run make -- specs/my-topic.json
+# or: node make.mjs specs/my-topic.json
 ```
 
-> **Why absolute Python?** The pipeline spawns Python with `my-video/` as its working directory, so a relative `.venv\Scripts\python.exe` resolves against `my-video/` and fails. Use an **absolute path**, or put `python` on your PATH and omit `--python`.
+> `make.mjs` auto-uses `.venv` when it exists and creates it on first run if Python is on PATH. You do **not** need to pass `--python`. (If you want to force a specific interpreter, `--python <absolute path>` still works.)
 
 **Output:**
 
@@ -167,7 +181,7 @@ Everything else is identical. See `specs/example-16x9.json`.
 | `--verify` | Re-transcribe each line to check the voice |
 | `--force-tts` | Regenerate TTS even if cached |
 | `--out <path>` | Custom output path |
-| `--python <path>` | Python executable (absolute path recommended) |
+| `--python <path>` | Override Python (default: auto-detected `.venv`) |
 | `--allow-multi-sentence` | Legacy escape hatch — **don't** use for new work |
 
 ---
@@ -422,25 +436,20 @@ Paste this into your agent (Claude Code, Codex, Cursor, etc.):
 ```text
 You are operating the AIO Video Maker in this repo. Read README.md first — it is the single source of truth.
 
-Before writing a spec, ask me:
-1. Aspect: 9:16 vertical (Reels/TikTok/Shorts) or 16:9 horizontal (YouTube)?
-2. Length: how long, roughly?
-3. Audience + tone: who is this for, and how should it feel?
-4. Must-use facts or assets?
+If the user already gave a topic and format, skip questions and make it.
+Otherwise ask only: (1) 9:16 or 16:9, (2) rough length, (3) audience + tone.
 
-Then write ONE JSON spec in specs/<slug>.json using the schema in README.md:
-- One sentence per scene (the pipeline rejects multi-sentence scenes).
-- Every scene needs a Pexels `query` (real B-roll always).
-- Use a coherent theme: one accent colour, dark ground, real typography.
-- Choose scene types that match the idea: stock, text, panel, split, metric, end.
-- No emoji, gradient text, glows, or fake claims.
+Steps:
+1. Copy specs/_template.json -> specs/<slug>.json (kebab-case slug).
+2. Write one scene per sentence. Every scene needs a Pexels `query`.
+3. Pick scene types that fit: stock / text / panel / split / metric / end.
+4. Theme: one accent colour, dark ground, real typography. No emoji, gradients, glows, or fake claims.
+5. Render: npm run make -- specs/<slug>.json
+6. Confirm the MP4 exists at outputs/<slug>/video/<slug>-<wxh>.mp4 and has audio.
 
-Then run:
-  node make.mjs specs/<slug>.json --python "<absolute path to .venv python>"
-
-TTS is always snipsound (never qwen). Pexels is always used. Captions are always on.
-Verify the output with ffprobe (dimensions, duration, audio), then report the MP4 path.
-If a scene's `say` measures over ~9 s, split it into two scenes.
+Rules: one sentence per scene; every scene changes the visual; TTS is always snipsound (never qwen);
+Pexels is always used; captions are always on. If a `say` runs over ~9 s, split it into two scenes.
+Report the output path when done.
 ```
 
 ### Agent checklist
@@ -511,8 +520,10 @@ Cached work stays in `my-video/public/vo/<slug>/` and `my-video/public/stock/<sl
 ├── README.md                  # this file — the single source of truth
 ├── AGENTS.md                  # 5-line pointer for agent tools → README
 ├── package.json               # root scripts + postinstall
-├── make.mjs                   # pipeline entry point
+├── make.mjs                   # pipeline entry point (self-healing)
+├── setup.mjs                  # preflight: check/reuse/install
 ├── specs/                     # your JSON specs + examples
+│   ├── _template.json         # copy this to start a new video
 │   ├── example-9x16.json
 │   ├── example-16x9.json
 │   └── depression-2min.json   # full 14-scene demo
