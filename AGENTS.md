@@ -27,15 +27,22 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
    npm run check -- specs/<slug>.json
    ```
    If it prints `SPEC ERRORS`, fix each numbered line in the file and run check again. Repeat until `SPEC OK`.
-4. Make the video (takes a few minutes; progress prints as `[n/8]`):
+4. Make the video (takes a few minutes; it prints `PROGRESS 45% | about 2 min left | voice 12/27` lines):
    ```
    npm run make -- specs/<slug>.json
    ```
-   It ends with `DONE: <path to mp4>` or `FAILED: <what to do>`. If FAILED, do what it says, then run the same command again. Finished work is reused.
+   It ends with `DONE:` + `VIDEO LINK: [Open the video](file:///...)`, or `FAILED: <what to do>`.
+   If FAILED, do what it says, then run the same command again. Finished work is reused.
 5. Only if you can see images: `npm run preview -- <slug>` and look at the contact sheet it prints.
    If a Pexels shot doesn't match its sentence: `npm run swap -- <slug> <scene-id>` (or add `--query "new words"`).
    No vision? Skip this step.
-6. Report the `DONE:` path to the user. `npm run verify -- <slug>` re-checks a finished video anytime.
+6. **Always finish by pasting the `VIDEO LINK:` line to the user exactly as printed** (it is a clickable link),
+   plus the length and size. Never make the user ask for the link. Lost it? `npm run verify -- <slug>` prints it again.
+
+## When the user asks "how long?", "progress?", "status?", "sup?"
+
+Run `npm run status` and tell the user its line in plain words, e.g. "45% done, about 2 min left (recording voice 12/27)".
+Don't guess. If it says DONE, paste the `VIDEO LINK:` line. If it says stuck or FAILED, do what it says.
 
 ## Scene types
 
@@ -49,6 +56,15 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
 | `end` | CSS closing card | `say`, `headline` |
 
 Rules the checker enforces: max 4 `stock` scenes in a row, then a CSS screen (`text`/`metric`/`panel`/`split`).
+
+## Making it look good (optional — defaults already vary)
+
+- `"look"` (top level): colour mood. `midnight`, `ember`, `forest`, `royal`, `sunset`, `gold`, `ocean`, `mono`.
+  `npm run new` already picks one; change it to fit the topic (e.g. `ember` for fire, `forest` for nature, `mono` for serious).
+- CSS screens rotate their designs automatically. To choose one yourself, add to that scene:
+  - `"style"`: `grid`, `rings`, `stripes`, `dots`, `blocks`, `orbit`, `ghost` (giant outline word)
+  - `"motion"` (headline animation): `rise`, `slide`, `type` (typewriter), `pop`
+- Highlight a key word of a `headline` in the accent colour with stars: `"headline": "Sleep is *medicine*"`.
 
 ## Something broken?
 

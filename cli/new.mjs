@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { SPECS, WORKSPACE } from "./lib/paths.mjs";
+import { LOOKS } from "./lib/spec.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (name, def) => {
@@ -50,13 +51,16 @@ for (let i = 1; i <= count; i++) {
   }
 }
 
+// a colour look picked from the topic, so every video doesn't come out blue
+const looks = Object.keys(LOOKS);
+const look = looks[[...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % looks.length];
 const spec = {
   slug,
   title: topic.replace(/\b\w/g, (c) => c.toUpperCase()),
   aspect,
+  look,
   voice: "af_heart",
   speed: 1,
-  accent: "#3FA7D6",
   scenes,
 };
 mkdirSync(SPECS, { recursive: true });
@@ -68,5 +72,6 @@ console.log("next:");
 console.log(`  1. edit ${rel}: replace EVERY value that starts with WRITE`);
 console.log('     - "say": ONE spoken sentence, under 28 words');
 console.log('     - "query": 2-4 plain words describing the Pexels video (e.g. "dog running beach")');
+console.log(`     - "look" is ${look}; change it if another fits the mood better: ${looks.join(", ")}`);
 console.log(`  2. npm run check -- ${rel}`);
 console.log(`  3. npm run make -- ${rel}`);

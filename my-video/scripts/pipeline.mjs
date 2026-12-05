@@ -31,6 +31,7 @@ import {
 import { run } from "../../cli/lib/run.mjs";
 import { printVerify, verifyVideo } from "../../cli/lib/verify.mjs";
 import { probeWav } from "../../cli/lib/wav.mjs";
+import { createProgress, fileLink } from "../../cli/lib/progress.mjs";
 
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
@@ -48,7 +49,9 @@ if (!specArg || flags.has("--help")) {
 
 const TOTAL = 8;
 const step = (n, msg) => console.log(`\n[${n}/${TOTAL}] ${msg}`);
+let progress = null;
 const fail = (msg) => {
+  progress?.fail(msg);
   console.log(`\nFAILED: ${msg}`);
   process.exit(1);
 };
@@ -70,6 +73,24 @@ for (const d of [voDir, stockDir, videoDir, path.join(ROOT, "src", "generated"),
   await mkdir(d, { recursive: true });
 }
 const ffmpeg = ffmpegPath();
+
+// rough time budget per stage (seconds) -> % done + time left (npm run status)
+{
+  const stockN = spec.scenes.filter((s) => s.type === "stock").length;
+  const newLines = spec.scenes.filter((s) => flags.has("--force-tts") || !exists(path.join(voDir, `${s.id}.wav`))).length;
+  const modelCached = exists(path.join(path.dirname(TTS), ".cache", "browser"));
+  const words = spec.scenes.reduce((n, s) => n + s.say.split(/\s+/).length, 0);
+  const videoSec = words / 2.6 + spec.scenes.length * 0.4;
+  progress = createProgress(outDir, slug, {
+    pexels: stockN * 4,
+    voice: newLines ? newLines * 5 + (modelCached ? 8 : 180) : 0,
+    trim: newLines * 0.3,
+    build: 2,
+    render: flags.has("--no-render") ? 0 : videoSec * 3 + 15,
+    verify: flags.has("--no-render") ? 0 : 6,
+  });
+  progress.set("pexels", 0, "starting");
+}
 
 // ---------------------------------------------------------------- 2. pexels
 step(2, "pexels videos");
@@ -171,6 +192,7 @@ for (const [i, scene] of stockScenes.entries()) {
       file,
     };
     console.log(`${label} ok clip ${rec.id}${usedQuery !== scene.query ? ` (searched "${usedQuery}")` : ""}`);
+    progress.set("pexels", (i + 1) / stockScenes.length, `pexels ${i + 1}/${stockScenes.length}`);
   } catch (e) {
     pexelsErrors.push(`${scene.id}: ${e.message.split("\n")[0]}`);
     console.log(`${label} FAIL ${e.message.split("\n")[0]}`);
@@ -206,7 +228,12 @@ if (todo.length) {
     await run(process.execPath, [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"], {
       cwd: path.dirname(TTS),
       allowFail: true,
-      onLine: (l) => l.trim() && console.log(l.replace(/ -> .*$/, "")),
+      onLine: (l) => {
+        if (!l.trim()) return;
+        console.log(l.replace(/ -> .*$/, ""));
+        const m = l.match(/^TTS (\d+)\/(\d+)/);
+        if (m) progress.set("voice", Number(m[1]) / Number(m[2]), `voice ${m[1]}/${m[2]}`);
+      },
     });
     if (todo.every((s) => exists(rawWav(s)))) break;
   }
@@ -235,6 +262,7 @@ if (todo.length) {
     if (!ok) await copyFile(raw, out); // never lose the voice: fall back to the untrimmed take
     lines[s.id] = lineKey(s);
     await rm(raw, { force: true });
+    progress.set("trim", (todo.indexOf(s) + 1) / todo.length, "trimming silence");
   }
   await writeFile(linesPath, JSON.stringify(lines, null, 2));
   console.log(ffmpeg ? `trimmed ${todo.length} line(s)` : "FFmpeg missing - kept untrimmed audio (run npm install to fix)");
@@ -289,12 +317,13 @@ console.log(`${Object.values(captions).reduce((n, c) => n + c.length, 0)} captio
 
 // ---------------------------------------------------------------- 6. build
 step(6, "build");
+progress.set("build", 0.5, "building");
 const TAIL = 0.18; // breathing room after each line
 let totalFrames = 0;
 const KEEP = [
   "id", "type", "durationInFrames", "vo", "captionId", "captionText", "captionPos", "src", "startFrom",
   "kicker", "headline", "sub", "align", "panelTitle", "rows", "badge", "left", "right", "value", "label", "cta",
-  "bg", "fg", "muted", "accent", "top",
+  "bg", "fg", "muted", "accent", "top", "style", "motion",
 ];
 const resolvedScenes = spec.scenes.map((s) => {
   const durationInFrames = Math.max(1, Math.round((durations[s.id] + TAIL) * spec.fps));
@@ -396,9 +425,10 @@ const r = await run(process.execPath, [cli, "render", "Video", outFile, "--port=
     const m = l.match(/Rendered (\d+)\/(\d+)/) || l.match(/(\d+)\/(\d+)/);
     if (m) {
       const pct = Math.floor((Number(m[1]) / Number(m[2])) * 100);
-      if (pct >= lastPct + 10) {
-        lastPct = pct - (pct % 10);
+      if (pct >= lastPct + 5) {
+        lastPct = pct - (pct % 5);
         console.log(`render ${lastPct}%`);
+        progress.set("render", pct / 100, `render ${lastPct}%`);
       }
     } else if (/error|Error|failed/.test(l)) console.log(l);
   },
@@ -411,7 +441,11 @@ console.log(`rendered ${((await stat(outFile)).size / 1024 / 1024).toFixed(1)} M
 
 // ---------------------------------------------------------------- 8. verify
 step(8, "verify");
+progress.set("verify", 0.5, "verifying");
 const report = await verifyVideo(slug);
 printVerify(report);
+progress.done(outFile, report.pass);
 if (!report.pass) fail("verify found problems (listed above)");
 console.log(`\nDONE: ${outFile}`);
+console.log(`VIDEO LINK: [Open the video](${fileLink(outFile)})`);
+console.log("(agent: paste the VIDEO LINK line above to the user exactly as printed, so they can click it)");

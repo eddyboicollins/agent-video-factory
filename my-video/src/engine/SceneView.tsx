@@ -10,6 +10,8 @@ import {
 } from "remotion";
 import { inter } from "../fonts";
 import { CaptionTrack } from "./CaptionTrack";
+import { DesignBackdrop, Headline, pickDesign } from "./designs";
+import type { HeadlineMotion } from "./designs";
 import type { Column, SceneSpec, VideoSpec } from "./types";
 
 const ease = Easing.bezier(0.2, 0.8, 0.2, 1);
@@ -18,56 +20,6 @@ const clamp = {
   extrapolateLeft: "clamp",
   extrapolateRight: "clamp",
 } as const;
-
-const WordReveal: React.FC<{
-  text: string;
-  color: string;
-  size: number;
-  weight: number;
-  align: "center" | "left";
-  start?: number;
-  width?: number;
-}> = ({ text, color, size, weight, align, start = -4, width = 900 }) => {
-  const frame = useCurrentFrame();
-  const words = text.split(" ");
-  return (
-    <div
-      style={{
-        maxWidth: width,
-        textAlign: align,
-        fontSize: size,
-        fontWeight: weight,
-        lineHeight: 1.06,
-        letterSpacing: "-0.035em",
-        color,
-        marginLeft: align === "left" ? 0 : "auto",
-        marginRight: align === "left" ? "auto" : "auto",
-      }}
-    >
-      {words.map((word, i) => {
-        const delay = start + i * 1.2;
-        const p = interpolate(frame, [delay, delay + 8], [0, 1], {
-          ...clamp,
-          easing: ease,
-        });
-        return (
-          <span
-            key={`${word}-${i}`}
-            style={{
-              display: "inline-block",
-              marginRight: i < words.length - 1 ? "0.28em" : 0,
-              opacity: p,
-              transform: `translateY(${interpolate(p, [0, 1], [26, 0])}px)`,
-              filter: `blur(${interpolate(p, [0, 1], [7, 0])}px)`,
-            }}
-          >
-            {word}
-          </span>
-        );
-      })}
-    </div>
-  );
-};
 
 const CountValue: React.FC<{ value: string; color: string; size: number }> = ({
   value,
@@ -130,14 +82,15 @@ const Backdrop: React.FC<{ scene: SceneSpec }> = ({ scene }) => {
   );
 };
 
-const ColumnView: React.FC<{ column: Column; accent: string; fg: string; muted: string; hairline: string }> = ({
+const ColumnView: React.FC<{ column: Column; accent: string; fg: string; hairline: string }> = ({
   column,
   accent,
   fg,
-  muted,
   hairline,
 }) => {
   const frame = useCurrentFrame();
+  const { width: vw, height: vh } = useVideoConfig();
+  const u = Math.min(vw, vh) / 1080; // scale with the canvas
   const bad = "#E45B5B";
   const tone = column.tone === "bad" ? bad : accent;
 
@@ -148,16 +101,16 @@ const ColumnView: React.FC<{ column: Column; accent: string; fg: string; muted: 
         borderRadius: 18,
         background: "rgba(255,255,255,0.035)",
         border: `1px solid ${hairline}`,
-        padding: 24,
+        padding: Math.round(40 * u),
         overflow: "hidden",
       }}
     >
       <div
         style={{
           color: tone,
-          fontSize: 18,
+          fontSize: Math.round(40 * u),
           fontWeight: 600,
-          marginBottom: 18,
+          marginBottom: Math.round(22 * u),
         }}
       >
         {column.title}
@@ -182,69 +135,22 @@ const ColumnView: React.FC<{ column: Column; accent: string; fg: string; muted: 
           >
             <span
               style={{
-                width: 18,
-                height: 18,
+                width: "1em",
+                height: "1em",
                 marginTop: 3,
                 flexShrink: 0,
                 color: tone,
-                fontSize: 16,
+                fontSize: Math.round(34 * u),
                 lineHeight: 1,
               }}
             >
               {column.tone === "bad" ? "\u00d7" : "\u2713"}
             </span>
-            <span style={{ color: fg, fontSize: 22, lineHeight: 1.35 }}>{item}</span>
+            <span style={{ color: fg, fontSize: Math.round(40 * u), lineHeight: 1.3 }}>{item}</span>
           </div>
         );
       })}
-      {column.tone ? (
-        <div style={{ marginTop: 18, color: muted, fontSize: 14 }}>
-          {column.tone === "bad" ? "Before" : "After"}
-        </div>
-      ) : null}
     </div>
-  );
-};
-
-/**
- * The "design screen" behind every non-stock scene: a hairline grid that drifts,
- * and an accent rule that draws in. This is what makes CSS scenes read as a
- * deliberate change of rhythm between Pexels shots.
- */
-const DesignBackdrop: React.FC<{
-  bg: string;
-  accent: string;
-  hairline: string;
-  durationInFrames: number;
-}> = ({ bg, accent, hairline, durationInFrames }) => {
-  const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
-  const base = Math.min(width, height);
-  const cell = Math.round(base / 9);
-  const drift = interpolate(frame, [0, Math.max(1, durationInFrames)], [0, cell * 0.5], clamp);
-  const rule = interpolate(frame, [0, 18], [0, 1], { ...clamp, easing: ease });
-  return (
-    <AbsoluteFill style={{ backgroundColor: bg, overflow: "hidden" }}>
-      <AbsoluteFill
-        style={{
-          backgroundImage: `linear-gradient(${hairline} 1px, transparent 1px), linear-gradient(90deg, ${hairline} 1px, transparent 1px)`,
-          backgroundSize: `${cell}px ${cell}px`,
-          backgroundPosition: `${drift}px ${drift}px`,
-          opacity: 0.55,
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          left: Math.round(width * 0.06),
-          top: Math.round(height * 0.12),
-          height: 6,
-          width: `${rule * 18}%`,
-          background: accent,
-          borderRadius: 3,
-        }}
-      />
-    </AbsoluteFill>
   );
 };
 
@@ -257,7 +163,8 @@ const CopyStack: React.FC<{
   align: "center" | "left";
   headlineSize: number;
   subSize: number;
-}> = ({ scene, width, fg, muted, accent, align, headlineSize, subSize }) => {
+  motion?: HeadlineMotion;
+}> = ({ scene, width, fg, muted, accent, align, headlineSize, subSize, motion = "rise" }) => {
   const frame = useCurrentFrame();
   const subDelay = 12 + (scene.headline?.split(" ").length ?? 0) * 0.8;
   return (
@@ -276,11 +183,12 @@ const CopyStack: React.FC<{
         </div>
       ) : null}
       {scene.headline ? (
-        <WordReveal
+        <Headline
           text={scene.headline}
+          motion={motion}
           color={fg}
+          accent={accent}
           size={headlineSize}
-          weight={700}
           align={align}
           width={width}
         />
@@ -324,8 +232,11 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   const accent = scene.accent ?? theme.accent;
   const capId = scene.captionId ?? scene.id;
   const onStock = scene.type === "stock";
+  const look = pickDesign(spec, scene);
   const design = (
     <DesignBackdrop
+      style={look.style}
+      ghost={scene.headline || scene.value || scene.panelTitle}
       bg={bg}
       accent={accent}
       hairline={theme.hairline}
@@ -404,6 +315,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           }}
         >
           <CopyStack
+            motion={look.motion}
             scene={scene}
             width={width - pad * 2}
             fg={fg}
@@ -439,7 +351,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           }}
         >
           {scene.panelTitle ? (
-            <div style={{ color: fg, fontSize: Math.round(base * 0.036), fontWeight: 600, marginBottom: 22 }}>
+            <div style={{ color: fg, fontSize: Math.round(base * 0.05), fontWeight: 700, marginBottom: 26 }}>
               {scene.panelTitle}
             </div>
           ) : null}
@@ -459,11 +371,11 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
                   transform: `translateX(${interpolate(p, [0, 1], [14, 0])}px)`,
                 }}
               >
-                <span style={{ color: muted, fontSize: Math.round(base * 0.026) }}>{row.label}</span>
+                <span style={{ color: muted, fontSize: Math.round(base * 0.04) }}>{row.label}</span>
                 <span
                   style={{
                     color: row.accent ? accent : fg,
-                    fontSize: Math.round(base * 0.03),
+                    fontSize: Math.round(base * 0.045),
                     fontWeight: 500,
                     textAlign: "right",
                   }}
@@ -512,10 +424,10 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           }}
         >
           {scene.left ? (
-            <ColumnView column={scene.left} accent={accent} fg={fg} muted={muted} hairline={theme.hairline} />
+            <ColumnView column={scene.left} accent={accent} fg={fg} hairline={theme.hairline} />
           ) : null}
           {scene.right ? (
-            <ColumnView column={scene.right} accent={accent} fg={fg} muted={muted} hairline={theme.hairline} />
+            <ColumnView column={scene.right} accent={accent} fg={fg} hairline={theme.hairline} />
           ) : null}
         </div>
         {caption}
@@ -564,9 +476,15 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           gap: 48,
         }}
       >
-        <div style={{ color: fg, fontSize: Math.round(base * 0.1), fontWeight: 700, letterSpacing: "-0.04em", textAlign: "center" }}>
-          {scene.headline || spec.title}
-        </div>
+        <Headline
+          text={scene.headline || spec.title}
+          motion={look.motion}
+          color={fg}
+          accent={accent}
+          size={Math.round(base * 0.1)}
+          align="center"
+          width={width - pad * 2}
+        />
         {scene.sub ? (
           <div
             style={{

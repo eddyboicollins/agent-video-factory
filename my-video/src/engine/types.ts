@@ -61,6 +61,10 @@ export type SceneSpec = {
   // end
   cta?: string;
 
+  // CSS design screens: backdrop + headline motion (auto-rotated when omitted)
+  style?: string;
+  motion?: string;
+
   // per-scene overrides
   bg?: string;
   fg?: string;

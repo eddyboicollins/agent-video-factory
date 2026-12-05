@@ -16,6 +16,21 @@ export const MAX_STOCK_RUN = 4;
 /** Above this many words a single line runs long (~9 s); split it. */
 export const MAX_WORDS = 28;
 
+export const STYLES = ["grid", "rings", "stripes", "dots", "blocks", "orbit", "ghost"];
+export const MOTIONS = ["rise", "slide", "type", "pop"];
+
+/** Colour looks. Pick one with "look"; npm run new picks one from the topic. */
+export const LOOKS = {
+  midnight: { bg: "#0B0D12", surface: "#151922", accent: "#3FA7D6" },
+  ember: { bg: "#140C0A", surface: "#221512", accent: "#FF6B3D" },
+  forest: { bg: "#0A120E", surface: "#122019", accent: "#3DDC97" },
+  royal: { bg: "#0E0B1A", surface: "#1A1530", accent: "#8B7CFF" },
+  sunset: { bg: "#160B12", surface: "#25131E", accent: "#FF4F8B" },
+  gold: { bg: "#11100A", surface: "#1E1C12", accent: "#F2C14E" },
+  ocean: { bg: "#07121A", surface: "#0E2130", accent: "#2EC4D6" },
+  mono: { bg: "#0C0C0C", surface: "#1A1A1A", accent: "#F4F4F4" },
+};
+
 export const DEFAULT_THEME = {
   bg: "#0B0D12",
   fg: "#F4F6F8",
@@ -74,7 +89,13 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     .replace(/^-+|-+$/g, "");
   if (slug !== slugRaw) fixes.push(`slug "${slugRaw}" -> "${slug}"`);
 
-  const theme = { ...DEFAULT_THEME, ...(raw.theme && typeof raw.theme === "object" ? raw.theme : {}) };
+  let lookTheme = {};
+  if (raw.look !== undefined) {
+    const key = String(raw.look).toLowerCase().trim();
+    if (LOOKS[key]) lookTheme = LOOKS[key];
+    else fixes.push(`look "${raw.look}" is unknown - using midnight (looks: ${Object.keys(LOOKS).join(", ")})`);
+  }
+  const theme = { ...DEFAULT_THEME, ...lookTheme, ...(raw.theme && typeof raw.theme === "object" ? raw.theme : {}) };
   if (raw.accent !== undefined) theme.accent = raw.accent;
   for (const k of Object.keys(DEFAULT_THEME)) {
     if (typeof theme[k] !== "string") {
@@ -141,7 +162,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     const where = `scene #${n} (${id}, ${type})`;
 
     // text fields: numbers -> strings, objects dropped
-    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos"]) {
+    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos", "style", "motion"]) {
       if (s[k] === undefined || s[k] === null) continue;
       if (typeof s[k] === "number") s[k] = String(s[k]);
       if (typeof s[k] !== "string") {
@@ -198,6 +219,14 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     if (s.align && s.align !== "left" && s.align !== "center") {
       fixes.push(`${where}: align "${s.align}" -> "center"`);
       s.align = "center";
+    }
+    if (s.style && (type === "stock" || !STYLES.includes(s.style))) {
+      if (type !== "stock") fixes.push(`${where}: style "${s.style}" is unknown - auto (styles: ${STYLES.join(", ")})`);
+      delete s.style;
+    }
+    if (s.motion && !MOTIONS.includes(s.motion)) {
+      fixes.push(`${where}: motion "${s.motion}" is unknown - auto (motions: ${MOTIONS.join(", ")})`);
+      delete s.motion;
     }
     if (s.captionPos && !["upper", "center", "lower"].includes(s.captionPos)) {
       fixes.push(`${where}: captionPos "${s.captionPos}" -> "lower"`);

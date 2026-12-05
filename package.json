@@ -16,6 +16,7 @@
     "new": "node cli/new.mjs",
     "check": "node cli/check.mjs",
     "make": "node my-video/scripts/pipeline.mjs",
+    "status": "node cli/status.mjs",
     "verify": "node cli/verify.mjs",
     "preview": "node cli/preview.mjs",
     "swap": "node cli/swap.mjs",

@@ -42,6 +42,7 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 | `npm run new -- "topic" --aspect 9:16 --seconds 60` | writes a starter spec with the right scene count and rhythm |
 | `npm run check -- specs/x.json` | lists every spec problem, one line each, with the fix |
 | `npm run make -- specs/x.json` | Pexels → voice → trim → captions → render → verify |
+| `npm run status` | % done + time left of the video being made, or its link when done |
 | `npm run verify -- <slug>` | plain-text checks: resolution, duration, audio, loudness, captions, clips |
 | `npm run preview -- <slug>` | one still per scene + contact sheet (for models that can see) |
 | `npm run swap -- <slug> <scene-id> [--query "words"]` | replaces a Pexels clip and re-renders (voice reused) |
