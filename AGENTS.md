@@ -16,6 +16,10 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
 
 ## Steps
 
+0. **Facts first, only if needed.** If the video needs facts you aren't sure of (recent events, dates, numbers,
+   names, "latest", "2026", prices, releases) and the user didn't give them, use your web search tool once or twice
+   before writing. Use only what you found; never invent numbers. Skip this when the user gave the facts or the topic
+   is timeless (e.g. "why the sea is salty"). No web search tool? Write only what you are sure of.
 1. Create the spec (pick `9:16` or `16:9`, and the length in seconds; 12 minutes = `--seconds 720`).
    This is always the first command. It also moves old specs/videos out of the way.
    ```
