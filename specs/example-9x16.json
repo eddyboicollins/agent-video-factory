@@ -1,73 +1,17 @@
 {
   "slug": "example-ocean",
   "title": "Why the sea is salty",
-  "width": 1080,
-  "height": 1920,
-  "fps": 30,
-  "lang": "en",
+  "aspect": "9:16",
   "voice": "af_heart",
-  "speed": 0.97,
-  "theme": {
-    "bg": "#0B0D12",
-    "fg": "#F4F6F8",
-    "muted": "#98A2B3",
-    "accent": "#3FA7D6",
-    "surface": "#151922",
-    "hairline": "rgba(255,255,255,0.10)"
-  },
+  "speed": 1,
+  "accent": "#3FA7D6",
   "scenes": [
-    {
-      "id": "01-rain",
-      "type": "stock",
-      "say": "Rain has been falling on the ocean for four billion years.",
-      "caption": "Rain has been falling on the ocean for four billion years.",
-      "query": "ocean waves aerial",
-      "captionPos": "lower"
-    },
-    {
-      "id": "02-rocks",
-      "type": "stock",
-      "say": "Every drop carries a little salt from the rocks it touches.",
-      "caption": "Every drop carries a little salt from the rocks it touches.",
-      "query": "river water rocks",
-      "kicker": "The source",
-      "headline": "Salt rides the rain",
-      "sub": "From rocks, to rivers, to the sea.",
-      "align": "left",
-      "captionPos": "lower"
-    },
-    {
-      "id": "03-evaporation",
-      "type": "panel",
-      "say": "Water leaves the ocean as vapor, but the salt stays behind.",
-      "caption": "Water leaves the ocean as vapor, but the salt stays behind.",
-      "query": "sunset ocean horizon",
-      "panelTitle": "The salt trap",
-      "rows": [
-        { "label": "Evaporation", "value": "Water leaves" },
-        { "label": "Salt", "value": "Stays behind" },
-        { "label": "Repeat", "value": "The sea gets saltier" }
-      ],
-      "badge": "Billions of years",
-      "captionPos": "lower"
-    },
-    {
-      "id": "04-number",
-      "type": "metric",
-      "say": "Today, seawater is about three and a half percent salt.",
-      "caption": "Today, seawater is about three and a half percent salt.",
-      "value": "3.5%",
-      "label": "Average salt in seawater",
-      "captionPos": "lower"
-    },
-    {
-      "id": "05-close",
-      "type": "end",
-      "say": "That is why the sea tastes the way it does.",
-      "caption": "That is why the sea tastes the way it does.",
-      "headline": "A salty inheritance",
-      "sub": "Four billion years of rain.",
-      "captionPos": "lower"
-    }
+    { "id": "01-rain", "type": "stock", "say": "Rain has been falling on the ocean for four billion years.", "query": "rain ocean" },
+    { "id": "02-rocks", "type": "stock", "say": "Every drop carries a little salt from the rocks it touches.", "query": "river rocks water" },
+    { "id": "03-rivers", "type": "stock", "say": "Rivers carry that salt all the way to the sea.", "query": "river aerial" },
+    { "id": "04-trap", "type": "text", "say": "Water leaves the ocean as vapor, but the salt stays behind.", "kicker": "The salt trap", "headline": "Water leaves. Salt stays." },
+    { "id": "05-waves", "type": "stock", "say": "Repeat that for billions of years, and the sea gets saltier.", "query": "ocean waves" },
+    { "id": "06-number", "type": "metric", "say": "Today, seawater is about three and a half percent salt.", "value": "3.5%", "label": "Average salt in seawater" },
+    { "id": "07-close", "type": "end", "say": "That is why the sea tastes the way it does.", "headline": "A salty inheritance" }
   ]
 }

@@ -2,7 +2,6 @@ import React from "react";
 import {
   AbsoluteFill,
   Easing,
-  Img,
   OffthreadVideo,
   interpolate,
   staticFile,
@@ -108,25 +107,17 @@ const CountValue: React.FC<{ value: string; color: string; size: number }> = ({
 const Backdrop: React.FC<{ scene: SceneSpec }> = ({ scene }) => {
   const frame = useCurrentFrame();
   if (!scene.src) return null;
-  const isVideo = /\.(mp4|mov|webm|m4v)$/i.test(scene.src);
   const push = interpolate(frame, [0, Math.max(1, scene.durationInFrames)], [1.02, 1.08], clamp);
 
   return (
     <>
       <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
-        {isVideo ? (
-          <OffthreadVideo
-            muted
-            startFrom={scene.startFrom ?? 0}
-            src={staticFile(scene.src)}
-            style={{ width: "100%", height: "100%", objectFit: "cover", scale: push }}
-          />
-        ) : (
-          <Img
-            src={staticFile(scene.src)}
-            style={{ width: "100%", height: "100%", objectFit: "cover", scale: push }}
-          />
-        )}
+        <OffthreadVideo
+          muted
+          startFrom={scene.startFrom ?? 0}
+          src={staticFile(scene.src)}
+          style={{ width: "100%", height: "100%", objectFit: "cover", scale: push }}
+        />
       </AbsoluteFill>
       <AbsoluteFill
         style={{
@@ -215,9 +206,47 @@ const ColumnView: React.FC<{ column: Column; accent: string; fg: string; muted: 
   );
 };
 
-const Scrim: React.FC<{ opacity?: number }> = ({ opacity = 0.55 }) => (
-  <AbsoluteFill style={{ backgroundColor: `rgba(4, 6, 10, ${opacity})` }} />
-);
+/**
+ * The "design screen" behind every non-stock scene: a hairline grid that drifts,
+ * and an accent rule that draws in. This is what makes CSS scenes read as a
+ * deliberate change of rhythm between Pexels shots.
+ */
+const DesignBackdrop: React.FC<{
+  bg: string;
+  accent: string;
+  hairline: string;
+  durationInFrames: number;
+}> = ({ bg, accent, hairline, durationInFrames }) => {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const base = Math.min(width, height);
+  const cell = Math.round(base / 9);
+  const drift = interpolate(frame, [0, Math.max(1, durationInFrames)], [0, cell * 0.5], clamp);
+  const rule = interpolate(frame, [0, 18], [0, 1], { ...clamp, easing: ease });
+  return (
+    <AbsoluteFill style={{ backgroundColor: bg, overflow: "hidden" }}>
+      <AbsoluteFill
+        style={{
+          backgroundImage: `linear-gradient(${hairline} 1px, transparent 1px), linear-gradient(90deg, ${hairline} 1px, transparent 1px)`,
+          backgroundSize: `${cell}px ${cell}px`,
+          backgroundPosition: `${drift}px ${drift}px`,
+          opacity: 0.55,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: Math.round(width * 0.06),
+          top: Math.round(height * 0.12),
+          height: 6,
+          width: `${rule * 18}%`,
+          background: accent,
+          borderRadius: 3,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
 
 const CopyStack: React.FC<{
   scene: SceneSpec;
@@ -237,7 +266,7 @@ const CopyStack: React.FC<{
         <div
           style={{
             color: accent,
-            fontSize: Math.round(subSize * 0.62),
+            fontSize: Math.round(subSize * 0.85),
             fontWeight: 600,
             letterSpacing: "-0.01em",
             marginBottom: 18,
@@ -294,10 +323,15 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   const muted = scene.muted ?? theme.muted;
   const accent = scene.accent ?? theme.accent;
   const capId = scene.captionId ?? scene.id;
-  const onStock =
-    scene.type === "stock" ||
-    scene.type === "image" ||
-    Boolean(scene.src);
+  const onStock = scene.type === "stock";
+  const design = (
+    <DesignBackdrop
+      bg={bg}
+      accent={accent}
+      hairline={theme.hairline}
+      durationInFrames={scene.durationInFrames}
+    />
+  );
   const pad = Math.round(width * 0.06);
   const base = Math.min(width, height);
   const captionText =
@@ -319,7 +353,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
     />
   );
 
-  if (scene.type === "stock" || scene.type === "image") {
+  if (scene.type === "stock") {
     const align = scene.align ?? "center";
     const hasCopy = Boolean(scene.kicker || scene.headline || scene.sub);
     return (
@@ -357,12 +391,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   if (scene.type === "text") {
     return (
       <AbsoluteFill style={{ backgroundColor: bg, fontFamily: inter }}>
-        {scene.src ? (
-          <>
-            <Backdrop scene={scene} />
-            <Scrim opacity={scene.overlay ?? 0.58} />
-          </>
-        ) : null}
+        {design}
         <div
           style={{
             position: "absolute",
@@ -380,7 +409,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
             fg={fg}
             muted={muted}
             accent={accent}
-            align={scene.align ?? "center"}
+            align={scene.align ?? "left"}
             headlineSize={Math.round(base * 0.1)}
             subSize={Math.round(base * 0.042)}
           />
@@ -394,12 +423,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
     const rows = scene.rows ?? [];
     return (
       <AbsoluteFill style={{ backgroundColor: bg, fontFamily: inter }}>
-        {scene.src ? (
-          <>
-            <Backdrop scene={scene} />
-            <Scrim opacity={scene.overlay ?? 0.5} />
-          </>
-        ) : null}
+        {design}
         <div
           style={{
             position: "absolute",
@@ -475,12 +499,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   if (scene.type === "split") {
     return (
       <AbsoluteFill style={{ backgroundColor: bg, fontFamily: inter }}>
-        {scene.src ? (
-          <>
-            <Backdrop scene={scene} />
-            <Scrim opacity={scene.overlay ?? 0.5} />
-          </>
-        ) : null}
+        {design}
         <div
           style={{
             position: "absolute",
@@ -507,12 +526,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   if (scene.type === "metric") {
     return (
       <AbsoluteFill style={{ backgroundColor: bg, fontFamily: inter }}>
-        {scene.src ? (
-          <>
-            <Backdrop scene={scene} />
-            <Scrim opacity={scene.overlay ?? 0.5} />
-          </>
-        ) : null}
+        {design}
         <div
           style={{
             position: "absolute",
@@ -537,7 +551,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   // end card
   return (
     <AbsoluteFill style={{ backgroundColor: bg, fontFamily: inter }}>
-      <Backdrop scene={scene} />
+      {design}
       <div
         style={{
           position: "absolute",
@@ -550,16 +564,9 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           gap: 48,
         }}
       >
-        {scene.logo ? (
-          <Img
-            src={staticFile(scene.logo)}
-            style={{ width: Math.round(base * 0.38), height: "auto" }}
-          />
-        ) : (
-          <div style={{ color: fg, fontSize: Math.round(base * 0.1), fontWeight: 700, letterSpacing: "-0.04em" }}>
-            {scene.headline || spec.title}
-          </div>
-        )}
+        <div style={{ color: fg, fontSize: Math.round(base * 0.1), fontWeight: 700, letterSpacing: "-0.04em", textAlign: "center" }}>
+          {scene.headline || spec.title}
+        </div>
         {scene.sub ? (
           <div
             style={{

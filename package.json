@@ -1,22 +1,32 @@
 {
-  "name": "vid-edit",
-  "version": "1.0.0",
+  "name": "aio-video-maker",
+  "version": "2.0.0",
   "private": true,
-  "description": "Spec-driven video factory: a JSON spec in, a finished MP4 out (TTS voiceover, word captions, Pexels B-roll, Remotion).",
+  "description": "Topic in, narrated MP4 out: snipsound TTS voiceover, Pexels video B-roll, CSS design screens, word captions (Remotion).",
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || ^22.13.0 || >=24"
+    "node": ">=22.13.0"
   },
+  "workspaces": [
+    "my-video"
+  ],
   "scripts": {
-    "postinstall": "node setup.mjs --soft",
-    "setup": "node setup.mjs",
-    "doctor": "node setup.mjs --check",
-    "make": "node make.mjs",
-    "studio": "npm --prefix my-video run dev",
-    "lint": "npm --prefix my-video run lint"
+    "postinstall": "node cli/postinstall.mjs",
+    "doctor": "node cli/doctor.mjs",
+    "new": "node cli/new.mjs",
+    "check": "node cli/check.mjs",
+    "make": "node my-video/scripts/pipeline.mjs",
+    "verify": "node cli/verify.mjs",
+    "preview": "node cli/preview.mjs",
+    "swap": "node cli/swap.mjs",
+    "studio": "npm --workspace my-video run dev",
+    "lint": "npm --workspace my-video run lint"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@ffprobe-installer/ffprobe": "^2.1.2"
+  },
+  "allowScripts": {
+    "esbuild": false
   }
 }

@@ -34,11 +34,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PAGE = "https://snipsound.com/tools/text-to-speech/";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const CACHE = resolve(".cache");
+const CACHE = join(dirname(fileURLToPath(import.meta.url)), ".cache");
 
 const FORMATS = ["wav", "mp3-128", "mp3-192", "mp3-256", "mp3-320", "ogg", "flac", "aac", "m4a"];
 
@@ -51,6 +52,7 @@ USAGE
 COMMANDS
   voices                 List the voice catalog scraped from the page
   speak <text>           Generate speech (default voice: af_heart)
+  batch <jobs.json>      Many lines in ONE browser: [{"text","out","voice","speed"}]
   probe                  Open the page headless and report what it exposes (debug)
 
 VOICES OPTIONS (voices only)
@@ -611,6 +613,88 @@ async function commandSpeak(opts) {
   }
 }
 
+/**
+ * batch <jobs.json> — many lines, ONE browser. jobs.json is
+ *   [{ "text": "...", "out": "path.wav", "voice": "af_heart", "speed": 1 }, ...]
+ * Prints one line per job: "TTS 3/12 ok 2.41s -> file" (or "TTS 3/12 FAIL <reason>").
+ * The page is reloaded per job (cache-busting query) so each take starts clean;
+ * the browser, profile and downloaded voice model are reused.
+ */
+async function commandBatch(opts) {
+  const jobsFile = opts._[1];
+  if (!jobsFile) throw new Error("batch needs a jobs file: node snipsound-tts.js batch jobs.json");
+  const jobs = JSON.parse((await readFile(resolve(String(jobsFile)), "utf8")).replace(/^﻿/, ""));
+  if (!Array.isArray(jobs) || !jobs.length) throw new Error("jobs file must be a non-empty JSON array");
+
+  const voices = await loadCatalog({ refresh: Boolean(opts.refresh) });
+  const timeoutMs = Number(opts.timeout ?? 180) * 1000;
+  const profileDir = resolve(String(opts.profile || join(CACHE, "browser")));
+  const urlFor = (job, i) => {
+    const voice = voices.find((v) => v.id === (job.voice || "af_heart"));
+    if (!voice) throw new Error(`unknown voice "${job.voice}" (run: node snipsound-tts.js voices)`);
+    const hash = new URLSearchParams();
+    hash.set("v", voice.id);
+    if (job.speed != null) hash.set("speed", String(job.speed));
+    return { voice, url: `${PAGE}?lang=${encodeURIComponent(job.lang || voice.language || "en")}&take=${i}-${Date.now()}#${hash}` };
+  };
+
+  const first = urlFor(jobs[0], 0);
+  const { child, port } = await launchBrowser({
+    browserPath: opts.browser ? String(opts.browser) : null,
+    profileDir,
+    url: first.url,
+    verbose: Boolean(opts.verbose),
+  });
+
+  let cdp;
+  let failed = 0;
+  try {
+    const page = await waitForPage(port);
+    cdp = await CDP.connect(page.webSocketDebuggerUrl);
+    await cdp.send("Runtime.enable");
+    await cdp.send("Page.enable").catch(() => {});
+
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i];
+      const label = `TTS ${i + 1}/${jobs.length}`;
+      const started = Date.now();
+      try {
+        const { voice, url } = urlFor(job, i);
+        if (i > 0) {
+          await cdp.eval("window.__snipStale = true", { awaitPromise: false, timeoutMs: 8000 }).catch(() => {});
+          await cdp.send("Page.navigate", { url });
+          for (let k = 0; k < 300; k++) {
+            const { result } = await cdp
+              .eval("window.__snipStale === true", { awaitPromise: false, timeoutMs: 5000 })
+              .catch(() => ({ result: { value: true } }));
+            if (result?.value === false) break;
+            await sleep(100);
+          }
+        }
+        await waitForBoot(cdp, { verbose: Boolean(opts.verbose) });
+        const { result, exceptionDetails } = await cdp.eval(
+          driverSource({ text: String(job.text), voice: voice.id, format: "wav", speed: job.speed ?? null, timeoutMs }),
+          { timeoutMs: timeoutMs + 240_000 }
+        );
+        if (exceptionDetails) throw new Error(String(exceptionDetails.exception?.description || exceptionDetails.text).split("\n")[0]);
+        const value = result?.value;
+        if (!value || !value.b64) throw new Error("the page returned no audio data");
+        const outPath = resolve(String(job.out));
+        await mkdir(dirname(outPath), { recursive: true });
+        await writeFile(outPath, Buffer.from(value.b64, "base64"));
+        process.stdout.write(`${label} ok ${Number(value.seconds || 0).toFixed(2)}s audio, ${((Date.now() - started) / 1000).toFixed(1)}s -> ${outPath}\n`);
+      } catch (err) {
+        failed++;
+        process.stdout.write(`${label} FAIL ${String(err.message).slice(0, 300)}\n`);
+      }
+    }
+  } finally {
+    try { cdp?.close(); } catch {}
+    try { child.kill(); } catch {}
+  }
+  if (failed) process.exitCode = 1;
+}
+
 /** Open the page and dump what the seams expose — for when the site changes. */
 async function commandProbe(opts) {
   const profileDir = resolve(String(opts.profile || join(CACHE, "browser")));
@@ -656,6 +740,8 @@ try {
     await commandVoices(opts);
   } else if (command === "speak") {
     await commandSpeak(opts);
+  } else if (command === "batch") {
+    await commandBatch(opts);
   } else if (command === "probe") {
     await commandProbe(opts);
   } else {

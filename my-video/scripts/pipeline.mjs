@@ -1,837 +1,417 @@
 #!/usr/bin/env node
 /**
- * pipeline.mjs - one command to make a video from a JSON spec.
+ * npm run make -- specs/<slug>.json
  *
- *   node scripts/pipeline.mjs specs/my-video.json
+ *   1. check     validate the spec (same rules as `npm run check`)
+ *   2. pexels    find + download one Pexels VIDEO per "stock" scene
+ *   3. voice     snipsound TTS for every scene, all lines in one browser
+ *   4. trim      cut leading/trailing silence with the npm FFmpeg (no Python)
+ *   5. captions  word timings from the trimmed voice
+ *   6. build     write the engine spec (shot length = voice length)
+ *   7. render    Remotion -> outputs/<slug>/video/<slug>-<w>x<h>.mp4
+ *   8. verify    duration, audio, loudness, captions, Pexels coverage
  *
- * What it does, in order:
- *   1. voiceover  (snipsound) for every scene with a `say` line
- *   2. tighten    (python) cuts dead air, writes durations.json
- *   3. verify     (python, optional --verify) transcribes the lines
- *   4. captions   (python/Whisper, with a Node fallback) -> src/captions.ts
- *   5. stock      (pexels) downloads `query` / `stockId` clips into public/stock/<slug>
- *   6. build      writes src/generated/spec.ts with measured durations
- *   7. package    copies audio/assets/credits into outputs/<slug>
- *   8. render     remotion-cli render Video outputs/<slug>/video/<slug>.mp4
- *
- * Flags:
- *   --no-tts --no-stock --no-captions --no-render --verify --force-tts
- *   --allow-multi-sentence   legacy escape hatch for old specs
- *   --out <path>      custom mp4 path
- *   --python <path>   python executable (default: python/python3/py on PATH)
+ * Flags: --force-tts (re-record every line)  --no-render  --out <file.mp4>
+ * Re-running is cheap: unchanged lines and downloaded clips are reused.
  */
-
-import { spawn } from "node:child_process";
-import { readFile, writeFile, mkdir, readdir, copyFile, stat, rm } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { loadSpec, printReport } from "../../cli/lib/spec.mjs";
+import {
+  ENGINE as ROOT,
+  OUTPUTS,
+  PEXELS,
+  TTS,
+  WORKSPACE,
+  ffmpegPath,
+  findBrowser,
+  remotionCli,
+} from "../../cli/lib/paths.mjs";
+import { run } from "../../cli/lib/run.mjs";
+import { printVerify, verifyVideo } from "../../cli/lib/verify.mjs";
+import { probeWav } from "../../cli/lib/wav.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const WORKSPACE = path.resolve(ROOT, "..");
-const TOOLS = path.join(WORKSPACE, "tools");
-const TTS = path.join(TOOLS, "tts", "snipsound", "snipsound-tts.js");
-const PEXELS = path.join(TOOLS, "pexels", "pexels-scraper.js");
-
-const DEFAULT_THEME = {
-  bg: "#0B0D12",
-  fg: "#F4F6F8",
-  muted: "#98A2B3",
-  accent: "#E4572E",
-  surface: "#151922",
-  hairline: "rgba(255,255,255,0.10)",
-};
-
-// ---------------------------------------------------------------- args
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
-const positional = argv.filter((a) => !a.startsWith("--"));
-const specArg = positional[0];
-
-if (!specArg || flags.has("--help")) {
-  console.log(
-    "usage: node scripts/pipeline.mjs <spec.json> [--no-tts] [--no-stock] [--no-render] [--verify] [--force-tts] [--allow-multi-sentence] [--out path] [--python path]",
-  );
-  process.exit(specArg ? 0 : 1);
-}
-
 const optValue = (name) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 };
+const specArg = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--out");
 
-const PYTHON = optValue("--python") || process.env.PYTHON || "";
-
-const log = (...a) => console.log("\x1b[36m▸\x1b[0m", ...a);
-const warn = (...a) => console.log("\x1b[33m!\x1b[0m", ...a);
-
-// ---------------------------------------------------------------- helpers
-const run = (cmd, args, { capture = false, allowFail = false, env, cwd = ROOT } = {}) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
-      cwd,
-      env: { ...process.env, ...env },
-      stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
-      windowsHide: true,
-    });
-    let out = "";
-    let err = "";
-    if (capture) {
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (err += d));
-    }
-    child.on("error", (e) => (allowFail ? resolve({ code: 1, out, err }) : reject(e)));
-    child.on("close", (code) => {
-      if (code === 0 || allowFail) resolve({ code, out, err });
-      else reject(new Error(`${cmd} ${args.join(" ")} exited ${code}${err ? `\n${err}` : ""}`));
-    });
-  });
-
-const exists = async (p) => {
-  try {
-    await stat(p);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const REMOTION_CLI = path.join(ROOT, "node_modules", "@remotion", "cli", "remotion-cli.js");
-
-async function probeWav(file) {
-  // Minimal RIFF/WAVE reader: duration = data bytes / byte rate.
-  try {
-    const buf = await readFile(file);
-    if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") return null;
-    let pos = 12;
-    let byteRate = 0;
-    while (pos + 8 <= buf.length) {
-      const id = buf.toString("ascii", pos, pos + 4);
-      const size = buf.readUInt32LE(pos + 4);
-      if (id === "fmt ") byteRate = buf.readUInt32LE(pos + 16);
-      if (id === "data") return byteRate ? size / byteRate : null;
-      pos += 8 + size + (size % 2);
-    }
-    return null;
-  } catch {
-    return null;
-  }
+if (!specArg || flags.has("--help")) {
+  console.log("usage: npm run make -- specs/<slug>.json   [--force-tts] [--no-render] [--out file.mp4]");
+  console.log('no spec yet? create one: npm run new -- "your topic" --aspect 9:16 --seconds 60');
+  process.exit(specArg ? 0 : 1);
 }
 
-async function probeDuration(file) {
-  const wav = await probeWav(file);
-  if (wav) return wav;
-  const r = await run(
-    "ffprobe",
-    ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file],
-    { capture: true, allowFail: true },
-  );
-  const n = Number.parseFloat(r.out.trim().split(/\s+/).pop());
-  return Number.isFinite(n) ? n : null;
-}
-
-async function findFile(dir, needle, exts = [".mp4"]) {
-  const files = await readdir(dir).catch(() => []);
-  return (
-    files.find(
-      (f) =>
-        (f.includes(`-${needle}-`) || f.includes(`-${needle}.`)) &&
-        exts.some((e) => f.toLowerCase().endsWith(e)),
-    ) ?? null
-  );
-}
-
-async function findPython() {
-  if (PYTHON && (await exists(PYTHON))) return PYTHON;
-  for (const candidate of ["python", "python3", "py"]) {
-    const r = await run(candidate, ["--version"], { capture: true, allowFail: true });
-    if (r.code === 0) return candidate;
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------- load spec
-const SPECS_DIR = path.join(WORKSPACE, "specs");
-const candidates = [
-  path.resolve(process.cwd(), specArg),
-  path.resolve(WORKSPACE, specArg),
-  path.resolve(ROOT, specArg),
-];
-let specPath = candidates[0];
-for (const candidate of candidates) {
-  if (await exists(candidate)) {
-    specPath = candidate;
-    break;
-  }
-}
-const rawSpec = JSON.parse((await readFile(specPath, "utf-8")).replace(/^\uFEFF/, ""));
-
-const spec = {
-  slug: rawSpec.slug || path.basename(specPath, ".json"),
-  title: rawSpec.title || rawSpec.slug || "Untitled",
-  width: rawSpec.width || 1080,
-  height: rawSpec.height || 1920,
-  fps: rawSpec.fps || 30,
-  voice: rawSpec.voice || "af_heart",
-  speed: rawSpec.speed ?? 0.97,
-  theme: { ...DEFAULT_THEME, ...(rawSpec.theme || {}) },
-  scenes: (rawSpec.scenes || []).map((s, i) => ({
-    ...s,
-    id: s.id || `${String(i + 1).padStart(2, "0")}-${s.type || "scene"}`,
-  })),
-};
-
-if (!spec.scenes.length) {
-  console.error("spec has no scenes");
+const TOTAL = 8;
+const step = (n, msg) => console.log(`\n[${n}/${TOTAL}] ${msg}`);
+const fail = (msg) => {
+  console.log(`\nFAILED: ${msg}`);
   process.exit(1);
-}
+};
+const exists = (p) => existsSync(p);
 
-// ---------------------------------------------------------------- sanitize spec
-// Cheap agents guess field types. Never let an optional field crash the build:
-// drop/coerce invalid values with a precise warning instead.
-const PATH_FIELDS = ["logo", "src", "voFile", "query"];
-const TEXT_FIELDS = [
-  "say", "caption", "kicker", "headline", "sub", "panelTitle", "badge",
-  "label", "value", "cta", "title", "pageUrl", "align", "captionPos",
-  "bg", "fg", "muted", "accent",
-];
-const specIssues = [];
-for (const scene of spec.scenes) {
-  if (typeof scene.type !== "string" || !scene.type.trim()) {
-    specIssues.push(`scene "${scene.id}" has no valid type - using "text"`);
-    scene.type = "text";
-  }
-  for (const key of PATH_FIELDS) {
-    const v = scene[key];
-    if (v === undefined || v === null) continue;
-    if (typeof v !== "string") {
-      const hint =
-        key === "logo"
-          ? `logo must be a path string (e.g. "brand/logo-dark.png"), not ${JSON.stringify(v)} - ignoring it`
-          : `${key} must be a string, not ${JSON.stringify(v)} - ignoring it`;
-      specIssues.push(`scene "${scene.id}": ${hint}`);
-      delete scene[key];
-    }
-  }
-  for (const key of TEXT_FIELDS) {
-    const v = scene[key];
-    if (v === undefined || v === null) continue;
-    if (typeof v === "string") continue;
-    if (typeof v === "number") {
-      scene[key] = String(v);
-      specIssues.push(`scene "${scene.id}": ${key} was a number - coerced to "${v}"`);
-    } else {
-      specIssues.push(`scene "${scene.id}": ${key} must be text, not ${JSON.stringify(v)} - ignoring it`);
-      delete scene[key];
-    }
-  }
-  if (scene.stockId !== undefined && scene.stockId !== null) {
-    const ok = typeof scene.stockId === "number" || (typeof scene.stockId === "string" && scene.stockId.trim());
-    if (!ok) {
-      specIssues.push(`scene "${scene.id}": stockId must be a number or string - ignoring it`);
-      delete scene.stockId;
-    }
-  }
-  if (scene.rows !== undefined && !Array.isArray(scene.rows)) {
-    specIssues.push(`scene "${scene.id}": rows must be an array - ignoring it`);
-    delete scene.rows;
-  }
-  if (scene.duration !== undefined && typeof scene.duration !== "number") {
-    specIssues.push(`scene "${scene.id}": duration must be a number - ignoring it`);
-    delete scene.duration;
-  }
-}
-if (spec.music && typeof spec.music.src !== "string") {
-  specIssues.push(`music.src must be a path string - ignoring the music bed`);
-  delete spec.music;
-}
-for (const key of ["bg", "fg", "muted", "accent", "surface", "hairline"]) {
-  if (spec.theme[key] !== undefined && typeof spec.theme[key] !== "string") {
-    specIssues.push(`theme.${key} must be a string - using the default`);
-    spec.theme[key] = DEFAULT_THEME[key];
-  }
-}
-if (specIssues.length) {
-  warn(`spec fixes applied (${specIssues.length}):`);
-  for (const msg of specIssues) warn(`  - ${msg}`);
-  warn(`  edit the spec to silence these; the build continues.`);
-}
-
-// One sentence = one scene. This is what keeps the edit moving: every spoken
-// sentence gets its own shot, caption timing, and (for stock) its own clip.
-const segmenter = new Intl.Segmenter(rawSpec.lang || "en", { granularity: "sentence" });
-const sentenceCount = (text) =>
-  [...segmenter.segment(text)].filter((s) => s.segment.trim()).length;
-
-const sceneLine = (scene) => scene.say || scene.caption || "";
-const missingCaption = spec.scenes.filter(
-  (scene) => !sceneLine(scene) && !scene.headline && !scene.panelTitle && !scene.value && !scene.cta,
-);
-if (missingCaption.length) {
-  console.error(
-    `scenes need a spoken line or caption text so captions are always on:\n` +
-      missingCaption.map((s) => `  - ${s.id}`).join("\n"),
-  );
-  process.exit(1);
-}
-
-if (!flags.has("--allow-multi-sentence")) {
-  const multi = spec.scenes.filter((scene) => sentenceCount(sceneLine(scene)) > 1);
-  if (multi.length) {
-    console.error(
-      "one sentence per scene is required. Split these scenes into one scene per sentence:\n" +
-        multi
-          .map((s) => `  - ${s.id}: ${sentenceCount(sceneLine(s))} sentences - ${sceneLine(s).slice(0, 90)}...`)
-          .join("\n") +
-        "\n(legacy specs can pass --allow-multi-sentence, but new work should not.)",
-    );
-    process.exit(1);
-  }
-}
-
+// ---------------------------------------------------------------- 1. check
+step(1, "check spec");
+const loaded = loadSpec(specArg);
+if (!printReport(loaded, { okLine: "spec OK" })) fail("fix the SPEC ERRORS above, then run the same command again");
+const spec = loaded.spec;
 const slug = spec.slug;
-
-if (rawSpec.music?.src) {
-  if (path.isAbsolute(rawSpec.music.src)) {
-    const musicDir = path.join(ROOT, "public", "audio", slug);
-    await mkdir(musicDir, { recursive: true });
-    const base = path.basename(rawSpec.music.src);
-    await copyFile(rawSpec.music.src, path.join(musicDir, base));
-    spec.music = { ...rawSpec.music, src: `audio/${slug}/${base}` };
-  } else {
-    spec.music = rawSpec.music;
-  }
-}
+console.log(`${spec.title} - ${spec.width}x${spec.height} - ${spec.scenes.length} scenes - voice ${spec.voice}`);
 
 const voDir = path.join(ROOT, "public", "vo", slug);
 const stockDir = path.join(ROOT, "public", "stock", slug);
-const outDir = path.join(WORKSPACE, "outputs", slug);
+const outDir = path.join(OUTPUTS, slug);
 const videoDir = path.join(outDir, "video");
-await mkdir(voDir, { recursive: true });
-await mkdir(stockDir, { recursive: true });
-await mkdir(videoDir, { recursive: true });
-await mkdir(SPECS_DIR, { recursive: true });
-
-console.log(`\n\x1b[1m${spec.title}\x1b[0m  -  ${spec.width}x${spec.height}  -  ${spec.fps}fps  -  ${slug}\n`);
-
-const python = await findPython();
-const durations = {};
-
-// ---------------------------------------------------------------- 1. TTS
-const scriptMap = {};
-for (const scene of spec.scenes) {
-  if (scene.say || scene.caption) scriptMap[scene.id] = scene.caption || scene.say;
+for (const d of [voDir, stockDir, videoDir, path.join(ROOT, "src", "generated"), path.join(ROOT, ".tmp")]) {
+  await mkdir(d, { recursive: true });
 }
+const ffmpeg = ffmpegPath();
 
-if (!flags.has("--no-tts")) {
-  if (!(await exists(TTS))) {
-    warn(`TTS tool missing at ${TTS}`);
-  } else {
-    for (const scene of spec.scenes) {
-      if (!scene.say) continue;
-      const raw = path.join(voDir, `${scene.id}.raw.wav`);
-      const final = path.join(voDir, `${scene.id}.wav`);
-      scriptMap[scene.id] = scene.caption || scene.say;
-
-      if (!flags.has("--force-tts") && (await exists(final))) {
-        log(`tts ${scene.id} - reuse`);
-        continue;
-      }
-      log(`tts ${scene.id} - ${scene.say.slice(0, 60)}...`);
-      await run(process.execPath, [
-        TTS,
-        "speak",
-        scene.say,
-        "--voice",
-        scene.voice || spec.voice,
-        "--speed",
-        String(scene.speed ?? spec.speed),
-        "--format",
-        "wav",
-        "-o",
-        raw,
-        "--timeout",
-        "240",
-      ], { cwd: path.dirname(TTS) });
-      if (!(await exists(raw))) throw new Error(`TTS produced no file for ${scene.id}`);
-    }
+// ---------------------------------------------------------------- 2. pexels
+step(2, "pexels videos");
+const readJson = async (p, fallback) => {
+  try {
+    return JSON.parse(await readFile(p, "utf8"));
+  } catch {
+    return fallback;
   }
-}
+};
+const rejected = new Set((await readJson(path.join(stockDir, "rejected.json"), [])).map(String));
+const stockMap = {};
+const usedIds = new Set();
+const maxH = spec.height; // never download larger than the canvas
+const orientation = spec.width >= spec.height ? "landscape" : "portrait";
 
-// Scenes that point at an existing audio file: copy it in and caption it.
-for (const scene of spec.scenes) {
-  if (!scene.voFile) continue;
-  const src = path.isAbsolute(scene.voFile) ? scene.voFile : path.resolve(ROOT, scene.voFile);
-  const dest = path.join(voDir, `${scene.id}.wav`);
-  if (!(await exists(dest))) await copyFile(src, dest);
-  scene.captionId = scene.captionId || scene.id;
-  scriptMap[scene.id] = scene.caption || scene.say || "";
-  if (!durations[scene.id]) {
-    const d = await probeDuration(dest);
-    if (d) durations[scene.id] = d;
-  }
-}
-
-// ---------------------------------------------------------------- 2. tighten
-if (python) {
-  if (!flags.has("--no-tts")) {
-    const hasRaw = (await readdir(voDir).catch(() => [])).some((f) => f.endsWith(".raw.wav"));
-    if (hasRaw) {
-      log("tighten voiceover");
-      await run(python, [path.join(ROOT, "scripts", "audio", "tighten_vo.py"), voDir]);
-    }
-  }
-  const durPath = path.join(voDir, "durations.json");
-  if (await exists(durPath)) {
-    for (const row of JSON.parse(await readFile(durPath, "utf-8"))) {
-      durations[row.id] = row.duration;
-    }
-  }
-} else {
-  warn("python not found - skipping tighten/captions (audio will not be trimmed)");
-}
-
-// ---------------------------------------------------------------- 3. verify
-if (flags.has("--verify") && python) {
-  log("verify voiceover");
-  const wavs = (await readdir(voDir)).filter((f) => f.endsWith(".wav") && !f.endsWith(".raw.wav"));
-  if (wavs.length) {
-    await run(python, [
-      path.join(ROOT, "scripts", "audio", "verify_vo.py"),
-      ...wavs.map((f) => path.join(voDir, f)),
-    ]);
-  }
-}
-
-// ---------------------------------------------------------------- 4. captions
-async function nodeCaptionsFallback() {
-  const chunks = {};
-  for (const scene of spec.scenes) {
-    const text = scriptMap[scene.id] || scene.captionText || scene.headline || scene.panelTitle || scene.value;
-    if (!text) continue;
-    let dur = durations[scene.id];
-    if (!dur && (await exists(path.join(voDir, `${scene.id}.wav`)))) {
-      dur = (await probeDuration(path.join(voDir, `${scene.id}.wav`))) || 3;
-    }
-    if (!dur) dur = (scene.durationInFrames || Math.round((scene.duration || 3) * spec.fps)) / spec.fps;
-    if (!dur) continue;
-    const words = text.split(/\s+/).filter(Boolean);
-    const total = words.reduce((n, w) => n + w.length + 1, 0);
-    let cursor = 0;
-    chunks[scene.id] = words.map((word) => {
-      const span = ((word.length + 1) / total) * dur;
-      const row = {
-        text: word,
-        start: Number(cursor.toFixed(2)),
-        end: Number((cursor + span).toFixed(2)),
-      };
-      cursor += span;
-      return row;
-    });
-  }
-  const ts =
-    "// Generated by scripts/pipeline.mjs (fallback) - do not edit by hand.\n" +
-    "export type CaptionChunk = { text: string; start: number; end: number };\n\n" +
-    `export const captions: Record<string, CaptionChunk[]> = ${JSON.stringify(chunks, null, 2)};\n`;
-  await writeFile(path.join(ROOT, "src", "captions.ts"), ts);
-  return Object.keys(chunks).length;
-}
-
-const emptyCaptionsTs =
-  "// No captions for this build (no audio, or --no-captions).\n" +
-  "export type CaptionChunk = { text: string; start: number; end: number };\n\n" +
-  "export const captions: Record<string, CaptionChunk[]> = {};\n";
-
-if (!flags.has("--no-captions")) {
-  const scriptsPath = path.join(voDir, "scripts.json");
-  await writeFile(scriptsPath, JSON.stringify(scriptMap, null, 2));
-  const hasAudio = (await readdir(voDir).catch(() => [])).some((f) => f.endsWith(".wav") && !f.endsWith(".raw.wav"));
-  if (hasAudio && python) {
-    log("captions (Whisper)");
-    const r = await run(
-      python,
-      [path.join(ROOT, "scripts", "audio", "captions.py"), voDir, scriptsPath, path.join(ROOT, "src", "captions.ts")],
-      { allowFail: true },
-    );
-    if (r.code !== 0) {
-      warn("Whisper captions failed - using proportional fallback");
-      const n = await nodeCaptionsFallback();
-      log(`captions fallback - ${n} scenes`);
-    }
-  } else if (hasAudio) {
-    const n = await nodeCaptionsFallback();
-    log(`captions fallback - ${n} scenes`);
-  } else {
-    await writeFile(path.join(ROOT, "src", "captions.ts"), emptyCaptionsTs);
-  }
-} else {
-  await writeFile(path.join(ROOT, "src", "captions.ts"), emptyCaptionsTs);
-}
-
-// ---------------------------------------------------------------- 5. stock
-const credits = [];
-const usedAssets = [];
-const usedClipIds = new Set();
-
-async function searchPexels(query, type, orientation) {
-  const tmp = path.join(ROOT, ".tmp");
-  await mkdir(tmp, { recursive: true });
-  const out = path.join(tmp, `search-${Date.now()}.jsonl`);
-  await run(process.execPath, [
-    PEXELS,
-    "search",
-    "-q",
-    query,
-    "--type",
-    type,
-    "--orientation",
-    orientation,
-    "--resolution",
-    "1080p",
-    "--limit",
-    "10",
-    "--head",
-    "--out",
-    out,
-  ]);
-  const text = await readFile(out, "utf-8");
+async function searchPexels(query) {
+  const out = path.join(ROOT, ".tmp", `search-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`);
+  const r = await run(
+    process.execPath,
+    [PEXELS, "search", "-q", query, "--type", "video", "--orientation", orientation, "--max-rendition-height", String(maxH), "--limit", "15", "--out", out],
+    { capture: true, allowFail: true },
+  );
+  const text = exists(out) ? await readFile(out, "utf8") : "";
   await rm(out, { force: true });
+  if (r.code !== 0 && !text) throw new Error((r.err || r.out).trim().split("\n").pop() || "search failed");
   return text
     .split(/\r?\n/)
     .filter((l) => l.trim().startsWith("{"))
-    .map((l) => JSON.parse(l));
+    .map((l) => JSON.parse(l))
+    .filter((rec) => rec.type === "video");
 }
 
-function pickBest(results, spec) {
-  if (!results.length) return null;
-  const exact = results.filter((r) => r.width === spec.width && r.height === spec.height);
-  if (exact.length) return exact[0];
-  const target = spec.width / spec.height;
-  return [...results].sort(
-    (a, b) => Math.abs(a.width / a.height - target) - Math.abs(b.width / b.height - target),
-  )[0];
+const ratio = spec.width / spec.height;
+const pickBest = (results) =>
+  [...results].sort((a, b) => Math.abs(a.width / a.height - ratio) - Math.abs(b.width / b.height - ratio))[0] || null;
+
+async function findClip(id) {
+  const files = await readdir(stockDir).catch(() => []);
+  return files.find((f) => (f.includes(`-${id}-`) || f.includes(`-${id}.`) || f.startsWith(`${id}`)) && /\.(mp4|mov|webm|m4v)$/i.test(f)) || null;
 }
 
-async function download(record) {
-  const out = await run(process.execPath, [PEXELS, "ids", String(record.id), "--download", stockDir], {
-    capture: true,
-  });
-  const exts =
-    record.type === "photo"
-      ? [".jpg", ".jpeg", ".png", ".webp"]
-      : [".mp4", ".mov", ".webm", ".m4v"];
-  const file = await findFile(stockDir, String(record.id), exts);
-  if (!file) {
-    throw new Error(`download for ${record.id} not found in ${stockDir}\n${out.out}${out.err}`);
-  }
+async function download(id) {
+  const have = await findClip(id);
+  if (have) return have;
+  const r = await run(
+    process.execPath,
+    [PEXELS, "ids", String(id), "--max-rendition-height", String(maxH), "--download", stockDir],
+    { capture: true, allowFail: true },
+  );
+  const file = await findClip(id);
+  if (!file) throw new Error(`download of Pexels video ${id} failed${r.err ? `: ${r.err.trim().split("\n").pop()}` : ""}`);
   return file;
 }
 
-if (!flags.has("--no-stock")) {
-  const orientation = spec.width >= spec.height ? "landscape" : "portrait";
-  for (const scene of spec.scenes) {
-    const wantsStock =
-      Boolean(scene.query) ||
-      Boolean(scene.stockId) ||
-      Boolean(scene.src && path.isAbsolute(scene.src));
-    if (!wantsStock) continue;
-    if (scene.src) {
-      if (!path.isAbsolute(scene.src)) continue; // already a public path
-      const base = path.basename(scene.src);
-      await copyFile(scene.src, path.join(stockDir, base));
-      scene.src = `stock/${slug}/${base}`;
-      usedAssets.push(path.join(stockDir, base));
-      continue;
-    }
-    const wantedType = scene.type === "image" || scene.media === "photo" ? "photo" : "video";
+const queryFallbacks = (q) => {
+  const words = q.split(/\s+/).filter(Boolean);
+  const out = [q];
+  if (words.length > 3) out.push(words.slice(0, 3).join(" "));
+  if (words.length > 2) out.push(words.slice(0, 2).join(" "));
+  if (words.length > 1) out.push(words[words.length - 1], words[0]);
+  return [...new Set(out)];
+};
 
+const pexelsErrors = [];
+const stockScenes = spec.scenes.filter((s) => s.type === "stock");
+for (const [i, scene] of stockScenes.entries()) {
+  const label = `pexels ${i + 1}/${stockScenes.length} ${scene.id}`;
+  try {
+    let rec = null;
+    let usedQuery = scene.query;
     if (scene.stockId) {
-      log(`stock ${scene.id} - id ${scene.stockId}`);
-      const rec = {
-        id: scene.stockId,
-        type: wantedType,
-        title: scene.title || `Pexels ${scene.stockId}`,
-        creator: { name: scene.creator || "" },
-        pageUrl: scene.pageUrl || `https://www.pexels.com/video/${scene.stockId}/`,
-      };
-      const file = await download(rec);
-      scene.src = `stock/${slug}/${file}`;
-      usedAssets.push(path.join(stockDir, file));
-      usedClipIds.add(String(rec.id));
-      credits.push(rec);
-      continue;
+      rec = { id: String(scene.stockId), title: `Pexels ${scene.stockId}`, pageUrl: `https://www.pexels.com/video/${scene.stockId}/`, creator: {} };
+    } else {
+      for (const q of queryFallbacks(scene.query)) {
+        const results = (await searchPexels(q)).filter((r) => !rejected.has(String(r.id)));
+        const fresh = results.filter((r) => !usedIds.has(String(r.id)));
+        rec = pickBest(fresh.length ? fresh : results);
+        if (rec) {
+          usedQuery = q;
+          break;
+        }
+      }
     }
-
-    if (!scene.query) {
-      warn(`stock ${scene.id} - no query or stockId, leaving background empty`);
-      continue;
-    }
-
-    log(`stock ${scene.id} - “${scene.query}”`);
-    const results = await searchPexels(scene.query, wantedType, orientation).catch((e) => {
-      warn(`pexels search failed: ${e.message}`);
-      return [];
-    });
-    const fresh = results.filter((r) => !usedClipIds.has(String(r.id)));
-    const rec = pickBest(fresh.length ? fresh : results, spec);
     if (!rec) {
-      warn(`no stock found for “${scene.query}”`);
+      pexelsErrors.push(`${scene.id}: no Pexels video for "${scene.query}" - use simpler, common words (e.g. "city street night")`);
+      console.log(`${label} NONE for "${scene.query}"`);
       continue;
     }
-    const file = await download(rec);
+    const file = await download(rec.id);
     scene.src = `stock/${slug}/${file}`;
-    usedAssets.push(path.join(stockDir, file));
-    usedClipIds.add(String(rec.id));
-    credits.push({
-      id: rec.id,
-      type: rec.type,
-      title: rec.title,
-      creator: rec.creator,
-      pageUrl: rec.pageUrl,
+    usedIds.add(String(rec.id));
+    stockMap[scene.id] = {
+      clipId: String(rec.id),
+      query: usedQuery,
+      title: rec.title || "",
+      creator: rec.creator?.name || "",
+      pageUrl: rec.pageUrl || `https://www.pexels.com/video/${rec.id}/`,
+      file,
+    };
+    console.log(`${label} ok clip ${rec.id}${usedQuery !== scene.query ? ` (searched "${usedQuery}")` : ""}`);
+  } catch (e) {
+    pexelsErrors.push(`${scene.id}: ${e.message.split("\n")[0]}`);
+    console.log(`${label} FAIL ${e.message.split("\n")[0]}`);
+  }
+}
+await writeFile(path.join(stockDir, "stock-map.json"), JSON.stringify(stockMap, null, 2));
+if (pexelsErrors.length) {
+  console.log("\nPEXELS ERRORS:");
+  pexelsErrors.forEach((e, i) => console.log(`  ${i + 1}. ${e}`));
+  fail('edit the "query" of the scenes above (or check your internet), then run the same command again');
+}
+
+// ---------------------------------------------------------------- 3. voice (TTS)
+step(3, "voiceover (snipsound TTS)");
+const linesPath = path.join(voDir, "lines.json");
+const lines = await readJson(linesPath, {});
+const lineKey = (s) => JSON.stringify([s.say, spec.voice, spec.speed]);
+const finalWav = (s) => path.join(voDir, `${s.id}.wav`);
+const rawWav = (s) => path.join(voDir, `${s.id}.raw.wav`);
+const todo = spec.scenes.filter((s) => flags.has("--force-tts") || !exists(finalWav(s)) || lines[s.id] !== lineKey(s));
+console.log(`${spec.scenes.length - todo.length} lines reused, ${todo.length} to record`);
+
+if (todo.length) {
+  const browser = findBrowser();
+  if (!browser) fail("no browser for TTS. Run: npm install   (it downloads one automatically), then run the same command again");
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const pending = todo.filter((s) => !exists(rawWav(s)) || attempt === 1);
+    if (!pending.length) break;
+    if (attempt === 2) console.log(`retrying ${pending.length} failed line(s)...`);
+    for (const s of pending) await rm(rawWav(s), { force: true });
+    const jobsFile = path.join(ROOT, ".tmp", `tts-${slug}.json`);
+    await writeFile(jobsFile, JSON.stringify(pending.map((s) => ({ text: s.say, out: rawWav(s), voice: spec.voice, speed: spec.speed, lang: spec.lang }))));
+    await run(process.execPath, [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"], {
+      cwd: path.dirname(TTS),
+      allowFail: true,
+      onLine: (l) => l.trim() && console.log(l.replace(/ -> .*$/, "")),
     });
-    log(`  → ${rec.id} ${rec.title}`);
+    if (todo.every((s) => exists(rawWav(s)))) break;
   }
+  const missing = todo.filter((s) => !exists(rawWav(s)));
+  if (missing.length) {
+    fail(`TTS failed for: ${missing.map((s) => s.id).join(", ")}. Check internet, then run the same command again (finished lines are kept)`);
+  }
+
+  // ---------------------------------------------------------------- 4. trim
+  step(4, "trim silence");
+  const AF =
+    "silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06," +
+    "areverse,silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.12,areverse";
+  for (const s of todo) {
+    const raw = rawWav(s);
+    const out = finalWav(s);
+    let ok = false;
+    if (ffmpeg) {
+      const r = await run(ffmpeg, ["-y", "-v", "error", "-i", raw, "-af", AF, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", out], {
+        capture: true,
+        allowFail: true,
+      });
+      const d = r.code === 0 ? await probeWav(out) : null;
+      ok = Boolean(d && d > 0.3);
+    }
+    if (!ok) await copyFile(raw, out); // never lose the voice: fall back to the untrimmed take
+    lines[s.id] = lineKey(s);
+    await rm(raw, { force: true });
+  }
+  await writeFile(linesPath, JSON.stringify(lines, null, 2));
+  console.log(ffmpeg ? `trimmed ${todo.length} line(s)` : "FFmpeg missing - kept untrimmed audio (run npm install to fix)");
+} else {
+  step(4, "trim silence - nothing new");
 }
 
-// ---------------------------------------------------------------- 6. build spec
-let totalFrames = 0;
-for (const scene of spec.scenes) {
-  let frames;
-  if (scene.say || scene.voFile) {
-    let dur = durations[scene.id];
-    if (!dur) {
-      const wavPath = path.join(voDir, `${scene.id}.wav`);
-      if (await exists(wavPath)) dur = await probeDuration(wavPath);
-    }
-    if (!dur) {
-      warn(`no measured duration for ${scene.id}; using ${scene.duration ?? 3}s`);
-    }
-    const seconds = dur ?? scene.duration ?? 3;
-    frames = Math.round(seconds * spec.fps) + (scene.seamFrames ?? 3);
-  } else {
-    frames =
-      scene.durationInFrames ??
-      Math.round((scene.duration ?? 3) * spec.fps);
-  }
-  scene.durationInFrames = Math.max(1, Math.round(frames));
-  scene.captionId = scene.captionId || scene.id;
-  scene.captionText =
-    scene.caption ||
-    scene.say ||
-    scene.captionText ||
-    scene.headline ||
-    scene.panelTitle ||
-    scene.value ||
-    scene.cta ||
-    "";
-  const seconds = scene.durationInFrames / spec.fps;
-  if (seconds > 9) {
-    warn(`long shot ${scene.id} - ${seconds.toFixed(1)}s; split the line or add a cut`);
-  }
-  const wav = path.join(voDir, `${scene.id}.wav`);
-  if (await exists(wav)) scene.vo = `vo/${slug}/${scene.id}.wav`;
-  else if (scene.say || scene.voFile) warn(`no audio for ${scene.id} - will render silent`);
-  totalFrames += scene.durationInFrames;
+const durations = {};
+for (const s of spec.scenes) {
+  const d = await probeWav(finalWav(s));
+  if (!d || d < 0.2) fail(`audio for ${s.id} is empty. Run: npm run make -- ${specArg} --force-tts`);
+  durations[s.id] = d;
 }
 
-const resolved = {
-  slug: spec.slug,
-  title: spec.title,
-  width: spec.width,
-  height: spec.height,
-  fps: spec.fps,
-  theme: spec.theme,
-  ...(spec.music ? { music: spec.music } : {}),
-  scenes: spec.scenes.map((s) => {
-    const keep = [
-      "id", "type", "durationInFrames", "vo", "captionId", "captionText", "captionPos",
-      "src", "startFrom", "overlay", "kicker", "headline", "sub", "align",
-      "panelTitle", "rows", "badge", "left", "right", "value", "label",
-      "cta", "logo", "bg", "fg", "muted", "accent", "top",
-    ];
-    return Object.fromEntries(
-      keep.filter((k) => s[k] !== undefined && s[k] !== null).map((k) => [k, s[k]]),
-    );
-  }),
-};
-
-const specTs =
+// ---------------------------------------------------------------- 5. captions
+step(5, "captions");
+const LEAD = 0.04;
+function timeWords(text, dur) {
+  const words = text.split(/\s+/).filter(Boolean);
+  // weight = letters (vowel groups count extra) + pause after punctuation
+  const weight = (w, last) => {
+    const letters = w.replace(/[^\p{L}\p{N}]/gu, "").length || 1;
+    const syl = (w.toLowerCase().match(/[aeiouy]+/g) || []).length;
+    let pause = 0;
+    if (!last) {
+      if (/[,;:]$/.test(w)) pause = 3;
+      if (/[—–-]$/.test(w)) pause = 4;
+      if (/[.!?]$/.test(w)) pause = 5;
+    }
+    return { talk: letters * 0.6 + syl * 1.4 + 1, pause };
+  };
+  const ws = words.map((w, i) => weight(w, i === words.length - 1));
+  const total = ws.reduce((n, x) => n + x.talk + x.pause, 0);
+  const span = Math.max(0.1, dur - LEAD - 0.05);
+  let t = LEAD;
+  return words.map((w, i) => {
+    const talk = (ws[i].talk / total) * span;
+    const row = { text: w, start: Number(t.toFixed(3)), end: Number((t + talk).toFixed(3)) };
+    t += talk + (ws[i].pause / total) * span;
+    return row;
+  });
+}
+const captions = {};
+for (const s of spec.scenes) captions[s.id] = timeWords(s.caption || s.say, durations[s.id]);
+await writeFile(
+  path.join(ROOT, "src", "captions.ts"),
   "// Generated by scripts/pipeline.mjs - do not edit by hand.\n" +
-  'import type { VideoSpec } from "../engine/types";\n\n' +
-  `export const videoSpec: VideoSpec = ${JSON.stringify(resolved, null, 2)};\n`;
-await mkdir(path.join(ROOT, "src", "generated"), { recursive: true });
-await writeFile(path.join(ROOT, "src", "generated", "spec.ts"), specTs);
-await writeFile(path.join(SPECS_DIR, `${slug}.resolved.json`), JSON.stringify(resolved, null, 2));
+    "export type CaptionChunk = { text: string; start: number; end: number };\n\n" +
+    `export const captions: Record<string, CaptionChunk[]> = ${JSON.stringify(captions, null, 2)};\n`,
+);
+console.log(`${Object.values(captions).reduce((n, c) => n + c.length, 0)} caption words`);
 
-log(`spec built - ${totalFrames} frames (${(totalFrames / spec.fps).toFixed(2)}s)`);
+// ---------------------------------------------------------------- 6. build
+step(6, "build");
+const TAIL = 0.18; // breathing room after each line
+let totalFrames = 0;
+const KEEP = [
+  "id", "type", "durationInFrames", "vo", "captionId", "captionText", "captionPos", "src", "startFrom",
+  "kicker", "headline", "sub", "align", "panelTitle", "rows", "badge", "left", "right", "value", "label", "cta",
+  "bg", "fg", "muted", "accent", "top",
+];
+const resolvedScenes = spec.scenes.map((s) => {
+  const durationInFrames = Math.max(1, Math.round((durations[s.id] + TAIL) * spec.fps));
+  totalFrames += durationInFrames;
+  const full = { ...s, durationInFrames, vo: `vo/${slug}/${s.id}.wav`, captionId: s.id, captionText: s.caption || s.say };
+  return Object.fromEntries(KEEP.filter((k) => full[k] !== undefined && full[k] !== null).map((k) => [k, full[k]]));
+});
+const resolved = { slug, title: spec.title, width: spec.width, height: spec.height, fps: spec.fps, theme: spec.theme, scenes: resolvedScenes };
+await writeFile(
+  path.join(ROOT, "src", "generated", "spec.ts"),
+  "// Generated by scripts/pipeline.mjs - do not edit by hand.\n" +
+    'import type { VideoSpec } from "../engine/types";\n\n' +
+    `export const videoSpec: VideoSpec = ${JSON.stringify(resolved, null, 2)};\n`,
+);
+const seconds = totalFrames / spec.fps;
+console.log(`${resolvedScenes.length} scenes, ${seconds.toFixed(1)}s (${stockScenes.length} Pexels shots, ${resolvedScenes.length - stockScenes.length} CSS screens)`);
 
-// ---------------------------------------------------------------- 7. package
+// package: everything about this video next to the render
 await mkdir(path.join(outDir, "audio"), { recursive: true });
-await mkdir(path.join(outDir, "assets"), { recursive: true });
-
-const wavs = (await readdir(voDir).catch(() => [])).filter((f) => f.endsWith(".wav") && !f.endsWith(".raw.wav"));
-for (const f of wavs) await copyFile(path.join(voDir, f), path.join(outDir, "audio", f));
-
-if (python && wavs.length) {
-  await mkdir(path.join(ROOT, "out"), { recursive: true });
-  const preview = path.join(ROOT, "out", "vo-preview.wav");
-  const r = await run(
-    python,
-    [path.join(ROOT, "scripts", "audio", "preview.py"), voDir, preview],
-    { allowFail: true },
-  );
-  if (r.code === 0) await copyFile(preview, path.join(outDir, "audio", "vo-preview.wav"));
-}
-
-if (spec.music?.src) {
-  const musicAbs = path.join(ROOT, "public", spec.music.src);
-  if (await exists(musicAbs)) {
-    await copyFile(musicAbs, path.join(outDir, "audio", path.basename(spec.music.src)));
-  }
-}
-
-for (const asset of usedAssets) {
-  const dest = path.join(outDir, "assets", path.basename(asset));
-  if (await exists(asset)) await copyFile(asset, dest);
-}
-
-const usedLogos = [...new Set(spec.scenes.map((s) => s.logo).filter(Boolean))];
-for (const logo of usedLogos) {
-  if (!logo) continue;
-  const src = path.isAbsolute(logo) ? logo : path.join(ROOT, "public", logo);
-  if (await exists(src)) await copyFile(src, path.join(outDir, "assets", path.basename(logo)));
-}
-
-const lines = [
-  `# ${spec.title}`,
-  "",
-  `Slug: \`${slug}\` - ${spec.width}x${spec.height} - ${spec.fps}fps - ${totalFrames} frames (${(totalFrames / spec.fps).toFixed(2)}s)`,
-  "",
-  "## Shot list",
-  "",
-  "| # | id | type | frames | VO |",
-  "|---|----|------|--------|----|",
-  ...spec.scenes.map((s, i) => `| ${i + 1} | \`${s.id}\` | ${s.type} | ${s.durationInFrames} | ${s.say ? s.say.replace(/\|/g, "\\|") : "-"} |`),
-  "",
-  "## Theme",
-  "",
-  "```json",
-  JSON.stringify(spec.theme, null, 2),
-  "```",
-  "",
-  "## Assets",
-  "",
-  ...credits.map((c) => `- Pexels ${c.id} - ${c.title} - ${c.pageUrl}`),
-  ...usedLogos.map((l) => `- Logo - \`${path.basename(l)}\``),
-  "",
-];
-await writeFile(path.join(outDir, "script.txt"), lines.join("\n"));
-
-const creditLines = [
-  "# Credits",
-  "",
-  "Stock from Pexels (https://www.pexels.com), free for commercial use under the Pexels License.",
-  "",
-  "| ID | Title | Creator | URL |",
-  "|----|-------|---------|-----|",
-  ...credits.map((c) => `| ${c.id} | ${c.title.replace(/\|/g, "\\|")} | ${c.creator?.name || ""} | ${c.pageUrl} |`),
-  "",
-  "## Other assets",
-  "",
-  ...usedLogos.map((l) => `- \`${path.basename(l)}\``),
-  "- Voiceover: snipsound `af_heart`, 0.97",
-  "",
-];
-await writeFile(path.join(outDir, "assets", "CREDITS.md"), creditLines.join("\n"));
-
-// ---------------------------------------------------------------- 7b. export build artifacts
-// Everything that made the video, kept next to the render.
-async function copyIfExists(src, dest) {
-  if (await exists(src)) {
-    await mkdir(path.dirname(dest), { recursive: true });
-    await copyFile(src, dest);
-  }
-}
-
-// the exact resolved spec that produced this render
+for (const s of spec.scenes) await copyFile(finalWav(s), path.join(outDir, "audio", `${s.id}.wav`));
 await writeFile(path.join(outDir, "spec.json"), JSON.stringify(resolved, null, 2));
-
-// engine sources (reproducible build)
-await mkdir(path.join(outDir, "build"), { recursive: true });
-await copyIfExists(path.join(ROOT, "src", "generated", "spec.ts"), path.join(outDir, "build", "spec.ts"));
-await copyIfExists(path.join(ROOT, "src", "captions.ts"), path.join(outDir, "build", "captions.ts"));
-
-// word timings -> portable JSON + SRT
-let captionsObj = {};
-try {
-  const ts = await readFile(path.join(ROOT, "src", "captions.ts"), "utf-8");
-  const m = ts.match(/export\s+const\s+captions\s*:[^=]*=\s*(\{[\s\S]*\})\s*;?\s*$/);
-  if (m) captionsObj = JSON.parse(m[1]);
-} catch {
-  captionsObj = {};
-}
-await writeFile(path.join(outDir, "captions.json"), JSON.stringify(captionsObj, null, 2));
-
-const srtTime = (s) => {
-  const ms = Math.max(0, Math.round(s * 1000));
-  const h = String(Math.floor(ms / 3600000)).padStart(2, "0");
-  const m = String(Math.floor((ms % 3600000) / 60000)).padStart(2, "0");
-  const sec = String(Math.floor((ms % 60000) / 1000)).padStart(2, "0");
-  const mm = String(ms % 1000).padStart(3, "0");
-  return `${h}:${m}:${sec},${mm}`;
+await writeFile(path.join(outDir, "captions.json"), JSON.stringify(captions, null, 2));
+const srtTime = (t) => {
+  const ms = Math.max(0, Math.round(t * 1000));
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor((ms % 3600000) / 60000))}:${p(Math.floor((ms % 60000) / 1000))},${p(ms % 1000, 3)}`;
 };
-let cursorFrames = 0;
-let srtIndex = 1;
 const srt = [];
-for (const scene of resolved.scenes) {
-  const sceneStart = cursorFrames / spec.fps;
-  for (const c of captionsObj[scene.id] || []) {
-    srt.push(`${srtIndex++}\n${srtTime(sceneStart + c.start)} --> ${srtTime(sceneStart + c.end)}\n${c.text}\n`);
-  }
-  cursorFrames += scene.durationInFrames || 0;
+let cursor = 0;
+for (const s of resolvedScenes) {
+  const t0 = cursor / spec.fps;
+  for (const c of captions[s.id]) srt.push(`${srt.length + 1}\n${srtTime(t0 + c.start)} --> ${srtTime(t0 + c.end)}\n${c.text}\n`);
+  cursor += s.durationInFrames;
 }
 await writeFile(path.join(outDir, "captions.srt"), srt.join("\n"));
+await writeFile(
+  path.join(outDir, "script.txt"),
+  [
+    spec.title,
+    "",
+    ...resolvedScenes.map((s, i) => {
+      const src = spec.scenes[i];
+      const vis = s.type === "stock" ? `Pexels ${stockMap[s.id]?.clipId} "${stockMap[s.id]?.query}"` : `CSS ${s.type}`;
+      return `${String(i + 1).padStart(2, "0")} ${s.id} [${vis}] ${(s.durationInFrames / spec.fps).toFixed(1)}s: ${src.say}`;
+    }),
+    "",
+  ].join("\n"),
+);
+await writeFile(
+  path.join(outDir, "CREDITS.md"),
+  [
+    "# Credits",
+    "",
+    "Videos from Pexels (https://www.pexels.com), free to use under the Pexels License.",
+    "",
+    ...Object.values(stockMap).map((c) => `- ${c.title || `Pexels ${c.clipId}`}${c.creator ? ` by ${c.creator}` : ""} - ${c.pageUrl}`),
+    "",
+    `Voiceover: snipsound (${spec.voice}, speed ${spec.speed})`,
+    "",
+  ].join("\n"),
+);
+await writeFile(
+  path.join(outDir, "metadata.json"),
+  JSON.stringify(
+    {
+      slug,
+      title: spec.title,
+      specFile: path.relative(WORKSPACE, loaded.path),
+      width: spec.width,
+      height: spec.height,
+      fps: spec.fps,
+      frames: totalFrames,
+      durationSeconds: Number(seconds.toFixed(3)),
+      voice: spec.voice,
+      speed: spec.speed,
+      stockMap,
+      generatedAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  ),
+);
 
-// spoken script per scene (drives captions)
-await copyIfExists(path.join(voDir, "scripts.json"), path.join(outDir, "audio", "scripts.json"));
-
-// raw TTS audio (pre-trim) alongside the tightened take
-const rawDir = path.join(outDir, "audio", "raw");
-for (const f of (await readdir(voDir).catch(() => [])).filter((f) => f.endsWith(".raw.wav"))) {
-  await copyIfExists(path.join(voDir, f), path.join(rawDir, f));
+// ---------------------------------------------------------------- 7. render
+const outFile = optValue("--out") ? path.resolve(optValue("--out")) : path.join(videoDir, `${slug}-${spec.width}x${spec.height}.mp4`);
+if (flags.has("--no-render")) {
+  step(7, "render skipped (--no-render)");
+  console.log(`\nREADY (not rendered): ${outDir}`);
+  process.exit(0);
 }
-
-// build metadata
-const buildMeta = {
-  slug,
-  title: spec.title,
-  width: spec.width,
-  height: spec.height,
-  fps: spec.fps,
-  frames: totalFrames,
-  durationSeconds: Number((totalFrames / spec.fps).toFixed(3)),
-  scenes: resolved.scenes.length,
-  voice: spec.voice,
-  speed: spec.speed,
-  lang: spec.lang,
-  generatedAt: new Date().toISOString(),
-  node: process.version,
-  python: python || null,
-};
-await writeFile(path.join(outDir, "metadata.json"), JSON.stringify(buildMeta, null, 2));
-
-log("exported build artifacts -> spec.json, captions.json, captions.srt, metadata.json, audio/raw/, build/");
-
-// ---------------------------------------------------------------- 8. render
-if (!flags.has("--no-render")) {
-  const out =
-    optValue("--out") ||
-    path.join(videoDir, `${slug}-${spec.width}x${spec.height}.mp4`);
-  log("render");
-  await run(process.execPath, [REMOTION_CLI, "render", "Video", out, "--log=info", "--port=3123"]);
-  const s = await stat(out);
-  log(`done - ${out} (${(s.size / 1024 / 1024).toFixed(1)} MB)`);
-} else {
-  log("render skipped - spec + assets are ready");
+step(7, `render (${seconds.toFixed(0)}s of video - this takes a few minutes)`);
+const cli = remotionCli();
+if (!cli) fail("video engine not installed. Run: npm install   then run the same command again");
+let lastPct = -10;
+const r = await run(process.execPath, [cli, "render", "Video", outFile, "--port=3123", "--log=info"], {
+  cwd: ROOT,
+  allowFail: true,
+  onLine: (l) => {
+    const m = l.match(/Rendered (\d+)\/(\d+)/) || l.match(/(\d+)\/(\d+)/);
+    if (m) {
+      const pct = Math.floor((Number(m[1]) / Number(m[2])) * 100);
+      if (pct >= lastPct + 10) {
+        lastPct = pct - (pct % 10);
+        console.log(`render ${lastPct}%`);
+      }
+    } else if (/error|Error|failed/.test(l)) console.log(l);
+  },
+});
+if (r.code !== 0 || !exists(outFile)) {
+  console.log((r.err || "").trim().split("\n").slice(-15).join("\n"));
+  fail("render failed - the error is above. Run: npm run doctor");
 }
+console.log(`rendered ${((await stat(outFile)).size / 1024 / 1024).toFixed(1)} MB`);
 
-console.log(`\nOutput folder: ${outDir}\n`);
+// ---------------------------------------------------------------- 8. verify
+step(8, "verify");
+const report = await verifyVideo(slug);
+printVerify(report);
+if (!report.pass) fail("verify found problems (listed above)");
+console.log(`\nDONE: ${outFile}`);

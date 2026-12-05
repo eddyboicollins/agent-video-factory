@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// npm run new -- "topic" [--aspect 9:16|16:9] [--seconds 60] [--slug my-slug] [--force]
+// Writes specs/<slug>.json with the right number of scenes and the right rhythm.
+// The agent only replaces every "WRITE ..." value with real content.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { SPECS, WORKSPACE } from "./lib/paths.mjs";
+
+const argv = process.argv.slice(2);
+const opt = (name, def) => {
+  const i = argv.indexOf(name);
+  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
+};
+const valueFlags = new Set(["--aspect", "--seconds", "--slug"]);
+const topic = argv.filter((a, i) => !a.startsWith("--") && !valueFlags.has(argv[i - 1])).join(" ").trim();
+if (!topic) {
+  console.log('usage: npm run new -- "your topic" --aspect 9:16 --seconds 60');
+  process.exit(1);
+}
+const aspect = opt("--aspect", "9:16") === "16:9" ? "16:9" : "9:16";
+const seconds = Math.max(15, Math.min(600, Number(opt("--seconds", 60)) || 60));
+const slug = (opt("--slug", topic) || topic)
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-")
+  .replace(/^-+|-+$/g, "")
+  .slice(0, 48) || "my-video";
+const file = path.join(SPECS, `${slug}.json`);
+if (existsSync(file) && !argv.includes("--force")) {
+  console.log(`${path.relative(WORKSPACE, file)} already exists. Edit it, or add --force to overwrite.`);
+  process.exit(1);
+}
+
+// ~4.5 s per spoken sentence. Rhythm: 3 Pexels shots, then 1 CSS screen, repeat; end card last.
+const count = Math.max(4, Math.round(seconds / 4.5));
+const scenes = [];
+let css = 0;
+for (let i = 1; i <= count; i++) {
+  const id = String(i).padStart(2, "0");
+  if (i === count) {
+    scenes.push({ id: `${id}-end`, type: "end", say: "WRITE the closing sentence.", headline: "WRITE 2-5 word closing title" });
+  } else if (i % 4 === 0) {
+    css++;
+    scenes.push(
+      css % 2
+        ? { id: `${id}-text`, type: "text", say: `WRITE sentence ${i} about ${topic}.`, kicker: "WRITE 1-3 word label", headline: "WRITE 3-7 word statement" }
+        : { id: `${id}-metric`, type: "metric", say: `WRITE sentence ${i} with a real number about ${topic}.`, value: "WRITE number like 73%", label: "WRITE what the number means" },
+    );
+  } else {
+    scenes.push({ id: `${id}-stock`, type: "stock", say: `WRITE sentence ${i} about ${topic}.`, query: "WRITE 2-4 words for the Pexels video" });
+  }
+}
+
+const spec = {
+  slug,
+  title: topic.replace(/\b\w/g, (c) => c.toUpperCase()),
+  aspect,
+  voice: "af_heart",
+  speed: 1,
+  accent: "#3FA7D6",
+  scenes,
+};
+mkdirSync(SPECS, { recursive: true });
+writeFileSync(file, JSON.stringify(spec, null, 2) + "\n");
+const rel = path.relative(WORKSPACE, file).replace(/\\/g, "/");
+console.log(`created ${rel} (${count} scenes, about ${seconds}s, ${aspect})`);
+console.log("");
+console.log("next:");
+console.log(`  1. edit ${rel}: replace EVERY value that starts with WRITE`);
+console.log('     - "say": ONE spoken sentence, under 28 words');
+console.log('     - "query": 2-4 plain words describing the Pexels video (e.g. "dog running beach")');
+console.log(`  2. npm run check -- ${rel}`);
+console.log(`  3. npm run make -- ${rel}`);

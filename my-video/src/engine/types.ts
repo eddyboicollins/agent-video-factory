@@ -2,7 +2,6 @@ export type CaptionChunk = { text: string; start: number; end: number };
 
 export type SceneType =
   | "stock"
-  | "image"
   | "text"
   | "panel"
   | "split"
@@ -35,7 +34,7 @@ export type SceneSpec = {
   captionText?: string;
   captionPos?: CaptionPos;
 
-  // stock / image
+  // stock (Pexels video)
   src?: string;
   startFrom?: number;
   overlay?: number;
@@ -61,7 +60,6 @@ export type SceneSpec = {
 
   // end
   cta?: string;
-  logo?: string;
 
   // per-scene overrides
   bg?: string;
