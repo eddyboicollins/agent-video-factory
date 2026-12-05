@@ -54,7 +54,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
   const errors = [];
   const fixes = [];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { spec: null, errors: [`${file} must be a JSON object like specs/_template.json`], fixes };
+    return { spec: null, errors: [`${file} must be a JSON object like examples/_template.json`], fixes };
   }
 
   // ---- canvas
@@ -101,7 +101,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
   };
 
   if (!Array.isArray(raw.scenes) || !raw.scenes.length) {
-    errors.push(`"scenes" must be a non-empty array - copy the shape from specs/_template.json`);
+    errors.push(`"scenes" must be a non-empty array - copy the shape from examples/_template.json`);
     return { spec, errors, fixes };
   }
 

@@ -20,3 +20,6 @@ tools/tts/snipsound/.cache/browser/
 .DS_Store
 Thumbs.db
 *.log
+
+# Your own specs (made by npm run new) stay local
+specs/*.json

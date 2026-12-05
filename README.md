@@ -32,7 +32,7 @@ npm run check -- specs/<slug>.json
 npm run make -- specs/<slug>.json
 ```
 
-Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm run make -- specs/example-9x16.json`.
+Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm run make -- examples/example-9x16.json`.
 
 ## Commands
 
@@ -90,7 +90,8 @@ outputs/<slug>/
 ```
 AGENTS.md        instructions for AI agents
 cli/             new, check, verify, preview, swap, doctor (+ lib/)
-specs/           your specs (+ _template.json, example-9x16.json)
+specs/           your specs only (created by npm run new)
+examples/        _template.json + example-9x16.json (reference, do not edit)
 my-video/        Remotion engine + scripts/pipeline.mjs (don't edit for normal use)
 tools/pexels/    Pexels search + download (no API key)
 tools/tts/       snipsound TTS driver
