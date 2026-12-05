@@ -2,9 +2,9 @@
 // npm run new -- "topic" [--aspect 9:16|16:9] [--seconds 60] [--slug my-slug] [--force]
 // Writes specs/<slug>.json with the right number of scenes and the right rhythm.
 // The agent only replaces every "WRITE ..." value with real content.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { SPECS, WORKSPACE } from "./lib/paths.mjs";
+import { OUTPUTS, SPECS, WORKSPACE } from "./lib/paths.mjs";
 import { LOOKS } from "./lib/spec.mjs";
 
 const argv = process.argv.slice(2);
@@ -19,7 +19,7 @@ if (!topic) {
   process.exit(1);
 }
 const aspect = opt("--aspect", "9:16") === "16:9" ? "16:9" : "9:16";
-const seconds = Math.max(15, Math.min(600, Number(opt("--seconds", 60)) || 60));
+const seconds = Math.max(15, Math.min(1800, Number(opt("--seconds", 60)) || 60));
 const slug = (opt("--slug", topic) || topic)
   .toLowerCase()
   .replace(/[^a-z0-9]+/g, "-")
@@ -29,6 +29,26 @@ const file = path.join(SPECS, `${slug}.json`);
 if (existsSync(file) && !argv.includes("--force")) {
   console.log(`${path.relative(WORKSPACE, file)} already exists. Edit it, or add --force to overwrite.`);
   process.exit(1);
+}
+
+// Old specs and videos from earlier topics confuse agents (they read them and copy
+// them). Move them out of sight into archive/<time>/ - nothing is deleted.
+{
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const dest = path.join(WORKSPACE, "archive", stamp);
+  let moved = 0;
+  const move = (from, sub) => {
+    mkdirSync(path.join(dest, sub), { recursive: true });
+    renameSync(from, path.join(dest, sub, path.basename(from)));
+    moved++;
+  };
+  if (existsSync(SPECS)) {
+    for (const f of readdirSync(SPECS)) if (f.endsWith(".json") && f !== `${slug}.json`) move(path.join(SPECS, f), "specs");
+  }
+  if (existsSync(OUTPUTS)) {
+    for (const d of readdirSync(OUTPUTS)) if (d !== slug) move(path.join(OUTPUTS, d), "outputs");
+  }
+  if (moved) console.log(`moved ${moved} old spec(s)/video(s) to archive/${stamp}/ (never open archive/)`);
 }
 
 // ~4.5 s per spoken sentence. Rhythm: 3 Pexels shots, then 1 CSS screen, repeat; end card last.
@@ -73,5 +93,8 @@ console.log(`  1. edit ${rel}: replace EVERY value that starts with WRITE`);
 console.log('     - "say": ONE spoken sentence, under 28 words');
 console.log('     - "query": 2-4 plain words describing the Pexels video (e.g. "dog running beach")');
 console.log(`     - "look" is ${look}; change it if another fits the mood better: ${looks.join(", ")}`);
+if (count > 30) {
+  console.log(`     - ${count} scenes is long: fill 20 scenes, run check, fix, then the next 20. Never rewrite the whole file at once.`);
+}
 console.log(`  2. npm run check -- ${rel}`);
 console.log(`  3. npm run make -- ${rel}`);

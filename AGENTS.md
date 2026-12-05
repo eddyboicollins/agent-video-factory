@@ -5,6 +5,9 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
 
 ## Never do these
 
+- Never read `my-video/`, `tools/`, `node_modules/`, `archive/`, `outputs/` or any spec except the one `npm run new` just made. You don't need them, and they will confuse you.
+- Something seems missing or broken? Run `npm run doctor` and do what it says. Never guess, never reinstall.
+- Don't think for long. Run the next step below.
 - Never install anything (no winget, choco, pip, Python, ffmpeg, global npm packages). The only setup is `npm install`.
 - Never use other video tools or skills (hyperframes, media-use, HeyGen, Remotion skills). Only the commands below.
 - Never edit files in `my-video/` or `tools/`. You only write `specs/<slug>.json`.
@@ -13,7 +16,8 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
 
 ## Steps
 
-1. Create the spec (pick `9:16` or `16:9`, and the length in seconds):
+1. Create the spec (pick `9:16` or `16:9`, and the length in seconds; 12 minutes = `--seconds 720`).
+   This is always the first command. It also moves old specs/videos out of the way.
    ```
    npm run new -- "dogs" --aspect 9:16 --seconds 45
    ```
@@ -22,6 +26,7 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
    - `query` (stock scenes): 2-4 plain words for a Pexels video, e.g. `"dog running beach"`.
    - `headline` (text / end), `value` + `label` (metric): short on-screen text.
    - Keep the scene types and their order. They set the rhythm.
+   - Long video (more than 30 scenes)? Fill 20 scenes, run step 3, fix, then the next 20. Never rewrite the whole file at once.
 3. Check it:
    ```
    npm run check -- specs/<slug>.json

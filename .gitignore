@@ -23,3 +23,6 @@ Thumbs.db
 
 # Your own specs (made by npm run new) stay local
 specs/*.json
+
+# Old specs/videos moved away by npm run new
+archive/

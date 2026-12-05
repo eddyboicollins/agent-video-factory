@@ -14,6 +14,8 @@ Built so a cheap or local model (no vision needed) can drive it. **AI agents: re
 - **Node.js 22.13+** and an internet connection. That's all.
 - `npm install` brings the video engine (Remotion), FFmpeg, and its own Chrome.
   No Python, no system FFmpeg, no browser install, no API keys.
+- **AI model:** anything with tool calling at roughly 30B or bigger (e.g. Nemotron 3.5 Lightning 30B or larger).
+  Tiny local models (~2B, like LFM3 1.7B) overthink, skip AGENTS.md and fail. Use them only for chat.
 
 ## Use
 
