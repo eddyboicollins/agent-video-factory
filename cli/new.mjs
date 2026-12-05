@@ -2,7 +2,7 @@
 // npm run new -- "topic" [--aspect 9:16|16:9] [--seconds 60] [--slug my-slug] [--force]
 // Writes specs/<slug>.json with the right number of scenes and the right rhythm.
 // The agent only replaces every "WRITE ..." value with real content.
-import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUTPUTS, SPECS, WORKSPACE } from "./lib/paths.mjs";
 import { LOOKS } from "./lib/spec.mjs";
@@ -33,14 +33,31 @@ if (existsSync(file) && !argv.includes("--force")) {
 
 // Old specs and videos from earlier topics confuse agents (they read them and copy
 // them). Move them out of sight into archive/<time>/ - nothing is deleted.
+// This must NEVER stop a new video: a folder Windows won't move (open in a viewer,
+// Explorer, a player...) is copied instead, or simply left where it is.
 {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const dest = path.join(WORKSPACE, "archive", stamp);
   let moved = 0;
+  let left = 0;
   const move = (from, sub) => {
-    mkdirSync(path.join(dest, sub), { recursive: true });
-    renameSync(from, path.join(dest, sub, path.basename(from)));
-    moved++;
+    const to = path.join(dest, sub, path.basename(from));
+    try {
+      mkdirSync(path.join(dest, sub), { recursive: true });
+      try {
+        renameSync(from, to);
+      } catch {
+        cpSync(from, to, { recursive: true, force: true }); // locked: copy instead
+        try {
+          rmSync(from, { recursive: true, force: true });
+        } catch {
+          left++; // the locked bits stay; harmless, agents never read outputs/
+        }
+      }
+      moved++;
+    } catch {
+      left++;
+    }
   };
   if (existsSync(SPECS)) {
     for (const f of readdirSync(SPECS)) if (f.endsWith(".json") && f !== `${slug}.json`) move(path.join(SPECS, f), "specs");
@@ -49,6 +66,7 @@ if (existsSync(file) && !argv.includes("--force")) {
     for (const d of readdirSync(OUTPUTS)) if (d !== slug) move(path.join(OUTPUTS, d), "outputs");
   }
   if (moved) console.log(`moved ${moved} old spec(s)/video(s) to archive/${stamp}/ (never open archive/)`);
+  if (left) console.log(`(${left} old item(s) were in use and stayed put - that's fine, just continue)`);
 }
 
 // ~4.5 s per spoken sentence. Rhythm: 3 Pexels shots, then 1 CSS screen, repeat; end card last.
