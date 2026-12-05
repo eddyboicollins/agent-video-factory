@@ -42,6 +42,10 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
    ```
    It ends with `DONE:` + `VIDEO LINK: [Open the video](file:///...)`, or `FAILED: <what to do>`.
    If FAILED, do what it says, then run the same command again. Finished work is reused.
+   **While it runs, do NOT monitor it.** If your tool moves it to the background, tell the user once:
+   "Rendering in the background, about N minutes. I'll send the link when it's done." Then stop and wait.
+   Never check progress on your own: no `npm run status` loops, no reading log/output files, no `Get-Content -Wait`.
+   When you are notified that it finished, paste the `VIDEO LINK:` line (step 6).
 5. Only if you can see images: `npm run preview -- <slug>` and look at the contact sheet it prints.
    If a Pexels shot doesn't match its sentence: `npm run swap -- <slug> <scene-id>` (or add `--query "new words"`).
    No vision? Skip this step.
@@ -50,7 +54,8 @@ Everything is already set up by `npm install`. Follow these steps exactly. Do no
 
 ## When the user asks "how long?", "progress?", "status?", "sup?"
 
-Run `npm run status` and tell the user its line in plain words, e.g. "45% done, about 2 min left (recording voice 12/27)".
+Only when the user asks: run `npm run status` ONCE and tell them its line in plain words,
+e.g. "45% done, about 2 min left (recording voice 12/27)". Then stop again. Never repeat it on your own.
 Don't guess. If it says DONE, paste the `VIDEO LINK:` line. If it says stuck or FAILED, do what it says.
 
 ## Scene types
