@@ -106,13 +106,16 @@ const rejected = new Set((await readJson(path.join(stockDir, "rejected.json"), [
 const stockMap = {};
 const usedIds = new Set();
 const maxH = spec.height; // never download larger than the canvas
-const orientation = spec.width >= spec.height ? "landscape" : "portrait";
+// 16:9 videos: landscape clips only. 9:16 videos: any clip - portrait ones fill the
+// frame, landscape ones are shown centred over a blurred copy of themselves (engine).
+const vertical = spec.height > spec.width;
+const orientationArgs = vertical ? [] : ["--orientation", "landscape"];
 
 async function searchPexels(query) {
   const out = path.join(ROOT, ".tmp", `search-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`);
   const r = await run(
     process.execPath,
-    [PEXELS, "search", "-q", query, "--type", "video", "--orientation", orientation, "--max-rendition-height", String(maxH), "--limit", "15", "--out", out],
+    [PEXELS, "search", "-q", query, "--type", "video", ...orientationArgs, "--max-rendition-height", String(maxH), "--limit", "15", "--out", out],
     { capture: true, allowFail: true },
   );
   const text = exists(out) ? await readFile(out, "utf8") : "";
@@ -134,12 +137,12 @@ async function findClip(id) {
   return files.find((f) => (f.includes(`-${id}-`) || f.includes(`-${id}.`) || f.startsWith(`${id}`)) && /\.(mp4|mov|webm|m4v)$/i.test(f)) || null;
 }
 
-async function download(id) {
+async function download(id, maxHeight = maxH) {
   const have = await findClip(id);
   if (have) return have;
   const r = await run(
     process.execPath,
-    [PEXELS, "ids", String(id), "--max-rendition-height", String(maxH), "--download", stockDir],
+    [PEXELS, "ids", String(id), "--max-rendition-height", String(maxHeight), "--download", stockDir],
     { capture: true, allowFail: true },
   );
   const file = await findClip(id);
@@ -253,8 +256,11 @@ for (const [i, scene] of stockScenes.entries()) {
       console.log(`${label} NONE for "${scene.query}"`);
       continue;
     }
-    const file = await download(rec.id);
+    const landscapeClip = rec.width && rec.height && rec.width > rec.height;
+    // a landscape clip in a 9:16 frame is shown ~1080 px wide, so 1080p is plenty
+    const file = await download(rec.id, vertical && landscapeClip ? 1080 : maxH);
     scene.src = `stock/${slug}/${file}`;
+    if (rec.width && rec.height) scene.mediaAspect = Number((rec.width / rec.height).toFixed(3));
     usedIds.add(String(rec.id));
     stockMap[scene.id] = {
       clipId: String(rec.id),

@@ -96,15 +96,60 @@ const PhotoLayer: React.FC<{ scene: SceneSpec; index: number }> = ({ scene, inde
   );
 };
 
+/**
+ * 9:16 frame + landscape clip: the clip plays centred at full width, and the same
+ * clip fills the rest of the frame blurred and dimmed behind it. (16:9 frames and
+ * portrait clips are not affected: they fill the frame as before.)
+ */
+const LetterboxVideo: React.FC<{ scene: SceneSpec; push: number }> = ({ scene, push }) => {
+  const src = staticFile(scene.src as string);
+  const startFrom = scene.startFrom ?? 0;
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+      <OffthreadVideo
+        muted
+        startFrom={startFrom}
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          filter: "blur(36px) brightness(0.45) saturate(0.85)",
+          transform: `scale(${1.25 + (push - 1)})`,
+        }}
+      />
+      <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
+        <OffthreadVideo
+          muted
+          startFrom={startFrom}
+          src={src}
+          style={{
+            width: "100%",
+            height: "auto",
+            aspectRatio: String(scene.mediaAspect ?? 16 / 9),
+            objectFit: "cover",
+            boxShadow: "0 30px 80px rgba(0,0,0,0.55)",
+            transform: `scale(${1 + (push - 1) * 0.5})`,
+          }}
+        />
+      </AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+
 const Backdrop: React.FC<{ scene: SceneSpec; index?: number }> = ({ scene, index = 0 }) => {
   const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
   if (!scene.src) return null;
   const push = interpolate(frame, [0, Math.max(1, scene.durationInFrames)], [1.02, 1.08], clamp);
+  const letterbox = scene.type !== "photo" && height > width && (scene.mediaAspect ?? 0) > 1.05;
 
   return (
     <>
       {scene.type === "photo" ? (
         <PhotoLayer scene={scene} index={index} />
+      ) : letterbox ? (
+        <LetterboxVideo scene={scene} push={push} />
       ) : (
         <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
           <OffthreadVideo
@@ -117,7 +162,8 @@ const Backdrop: React.FC<{ scene: SceneSpec; index?: number }> = ({ scene, index
       )}
       <AbsoluteFill
         style={{
-          opacity: scene.overlay ?? 1,
+          // lighter shade over a centred clip so the clip itself stays bright
+          opacity: scene.overlay ?? (letterbox ? 0.55 : 1),
           background:
             "linear-gradient(180deg, rgba(4,6,10,0.68) 0%, rgba(4,6,10,0.28) 34%, rgba(4,6,10,0.55) 62%, rgba(4,6,10,0.94) 100%)",
         }}
