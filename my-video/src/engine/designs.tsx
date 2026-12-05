@@ -24,7 +24,7 @@ const hash = (s: string) => {
 };
 
 export function pickDesign(spec: VideoSpec, scene: SceneSpec): { style: DesignStyle; motion: HeadlineMotion } {
-  const css = spec.scenes.filter((s) => s.type !== "stock");
+  const css = spec.scenes.filter((s) => s.type !== "stock" && s.type !== "photo");
   const k = Math.max(0, css.findIndex((s) => s.id === scene.id));
   const h = hash(spec.slug);
   const style = (STYLES as readonly string[]).includes(scene.style ?? "")

@@ -4,7 +4,7 @@
   "aspect": "9:16",
   "voice": "af_heart",
   "speed": 1,
-  "accent": "#3FA7D6",
+  "look": "ocean",
   "scenes": [
     { "id": "01-rain", "type": "stock", "say": "Rain has been falling on the ocean for four billion years.", "query": "rain ocean" },
     { "id": "02-rocks", "type": "stock", "say": "Every drop carries a little salt from the rocks it touches.", "query": "river rocks water" },

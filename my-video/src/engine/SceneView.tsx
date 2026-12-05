@@ -2,6 +2,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Easing,
+  Img,
   OffthreadVideo,
   interpolate,
   staticFile,
@@ -56,21 +57,64 @@ const CountValue: React.FC<{ value: string; color: string; size: number }> = ({
   );
 };
 
-const Backdrop: React.FC<{ scene: SceneSpec }> = ({ scene }) => {
+/** A still photo that moves like footage: slow push + drift; odd shapes sit on a blurred copy instead of being cropped. */
+const PhotoLayer: React.FC<{ scene: SceneSpec; index: number }> = ({ scene, index }) => {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const t = interpolate(frame, [0, Math.max(1, scene.durationInFrames)], [0, 1], clamp);
+  const src = staticFile(scene.src as string);
+  const frameAspect = width / height;
+  const a = scene.mediaAspect || frameAspect;
+  const fits = Math.abs(Math.log(a / frameAspect)) < 0.28; // close enough to fill the frame
+  const dir = index % 2 === 0 ? 1 : -1;
+  const zoom = 1.04 + t * 0.08;
+  const drift = (t - 0.5) * 3 * dir; // percent
+  if (fits) {
+    return (
+      <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+        <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom}) translateX(${drift}%)` }} />
+      </AbsoluteFill>
+    );
+  }
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+      <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(40px) brightness(0.45) saturate(0.8)", transform: "scale(1.2)" }} />
+      <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
+        <Img
+          src={src}
+          style={{
+            maxWidth: "92%",
+            maxHeight: "84%",
+            objectFit: "contain",
+            borderRadius: 6,
+            boxShadow: "0 30px 80px rgba(0,0,0,0.55)",
+            transform: `scale(${1 + t * 0.06}) translateY(${(0.5 - t) * 1.5}%)`,
+          }}
+        />
+      </AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+
+const Backdrop: React.FC<{ scene: SceneSpec; index?: number }> = ({ scene, index = 0 }) => {
   const frame = useCurrentFrame();
   if (!scene.src) return null;
   const push = interpolate(frame, [0, Math.max(1, scene.durationInFrames)], [1.02, 1.08], clamp);
 
   return (
     <>
-      <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
-        <OffthreadVideo
-          muted
-          startFrom={scene.startFrom ?? 0}
-          src={staticFile(scene.src)}
-          style={{ width: "100%", height: "100%", objectFit: "cover", scale: push }}
-        />
-      </AbsoluteFill>
+      {scene.type === "photo" ? (
+        <PhotoLayer scene={scene} index={index} />
+      ) : (
+        <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+          <OffthreadVideo
+            muted
+            startFrom={scene.startFrom ?? 0}
+            src={staticFile(scene.src)}
+            style={{ width: "100%", height: "100%", objectFit: "cover", scale: push }}
+          />
+        </AbsoluteFill>
+      )}
       <AbsoluteFill
         style={{
           opacity: scene.overlay ?? 1,
@@ -264,12 +308,27 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
     />
   );
 
-  if (scene.type === "stock") {
+  if (scene.type === "stock" || scene.type === "photo") {
     const align = scene.align ?? "center";
     const hasCopy = Boolean(scene.kicker || scene.headline || scene.sub);
+    const index = spec.scenes.findIndex((s) => s.id === scene.id);
     return (
       <AbsoluteFill style={{ backgroundColor: "#000", fontFamily: inter }}>
-        <Backdrop scene={scene} />
+        <Backdrop scene={scene} index={index} />
+        {scene.credit ? (
+          <div
+            style={{
+              position: "absolute",
+              right: Math.round(width * 0.025),
+              bottom: Math.round(height * 0.025),
+              color: "rgba(255,255,255,0.55)",
+              fontSize: Math.max(14, Math.round(base * 0.016)),
+              letterSpacing: "0.01em",
+            }}
+          >
+            {scene.credit}
+          </div>
+        ) : null}
         {hasCopy ? (
           <div
             style={{

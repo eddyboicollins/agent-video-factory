@@ -15,8 +15,9 @@ if (!ok) process.exit(1);
 const { spec } = res;
 const words = spec.scenes.reduce((n, s) => n + s.say.split(/\s+/).length, 0);
 const stock = spec.scenes.filter((s) => s.type === "stock").length;
+const photos = spec.scenes.filter((s) => s.type === "photo").length;
 console.log(
-  `SPEC OK: ${spec.scenes.length} scenes (${stock} Pexels video, ${spec.scenes.length - stock} CSS screens), ` +
+  `SPEC OK: ${spec.scenes.length} scenes (${stock} Pexels video, ${photos} photo, ${spec.scenes.length - stock - photos} CSS screens), ` +
     `${spec.width}x${spec.height}, about ${Math.round(words / 2.6)}s of voice`,
 );
 console.log(`next: npm run make -- ${path.relative(WORKSPACE, res.path).replace(/\\/g, "/")}`);

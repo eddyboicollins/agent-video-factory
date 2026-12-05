@@ -3,7 +3,8 @@
 A JSON spec becomes a finished MP4 with:
 
 - **Voiceover**: snipsound TTS (Kokoro voices, runs locally in a browser, no API key)
-- **Pexels videos**: real footage for every `stock` scene (never photos)
+- **Pexels videos**: real footage for every `stock` scene
+- **Real photos** for specific things Pexels doesn't have (WW2, people, named games): Wikimedia Commons, Openverse, Internet Archive, then the web. No API keys, no headless browser
 - **CSS design screens**: animated text / number / card scenes that break up the footage rhythm
 - **Captions**: always on, word by word
 
@@ -42,6 +43,7 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 |---|---|
 | `npm run doctor` | checks Node, engine, FFmpeg, browser, internet; every FAIL says the fix |
 | `npm run new -- "topic" --aspect 9:16 --seconds 60` | writes a starter spec with the right scene count and rhythm |
+| `npm run images -- "what the photo shows"` | text list of real photos (Wikimedia, Openverse, Archive, web) with size, licence, description |
 | `npm run check -- specs/x.json` | lists every spec problem, one line each, with the fix |
 | `npm run make -- specs/x.json` | Pexels → voice → trim → captions → render → verify |
 | `npm run status` | % done + time left of the video being made, or its link when done |

@@ -32,6 +32,7 @@ import { run } from "../../cli/lib/run.mjs";
 import { printVerify, verifyVideo } from "../../cli/lib/verify.mjs";
 import { probeWav } from "../../cli/lib/wav.mjs";
 import { createProgress, fileLink } from "../../cli/lib/progress.mjs";
+import { fetchPhoto } from "../../cli/lib/photos.mjs";
 
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
@@ -76,7 +77,7 @@ const ffmpeg = ffmpegPath();
 
 // rough time budget per stage (seconds) -> % done + time left (npm run status)
 {
-  const stockN = spec.scenes.filter((s) => s.type === "stock").length;
+  const stockN = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo").length;
   const newLines = spec.scenes.filter((s) => flags.has("--force-tts") || !exists(path.join(voDir, `${s.id}.wav`))).length;
   const modelCached = exists(path.join(path.dirname(TTS), ".cache", "browser"));
   const words = spec.scenes.reduce((n, s) => n + s.say.split(/\s+/).length, 0);
@@ -93,7 +94,7 @@ const ffmpeg = ffmpegPath();
 }
 
 // ---------------------------------------------------------------- 2. pexels
-step(2, "pexels videos");
+step(2, "pexels videos + photos");
 const readJson = async (p, fallback) => {
   try {
     return JSON.parse(await readFile(p, "utf8"));
@@ -146,37 +147,109 @@ async function download(id) {
   return file;
 }
 
-const queryFallbacks = (q) => {
-  const words = q.split(/\s+/).filter(Boolean);
-  const out = [q];
-  if (words.length > 3) out.push(words.slice(0, 3).join(" "));
-  if (words.length > 2) out.push(words.slice(0, 2).join(" "));
-  if (words.length > 1) out.push(words[words.length - 1], words[0]);
-  return [...new Set(out)];
-};
+// Pexels keeps the exact words first; if they find nothing we fetch a real photo of
+// exactly that (Wikimedia/Openverse/Archive/web) before ever falling back to one generic word.
+const words = (q) => q.split(/\s+/).filter(Boolean);
+const exactQueries = (q) => [...new Set([q, words(q).slice(0, 3).join(" ")])];
+const looseQueries = (q) => [...new Set(words(q).length > 1 ? [words(q).slice(-1)[0], words(q)[0]] : [])];
+
+const photoMapPath = path.join(stockDir, "photo-map.json");
+const photoCache = await readJson(photoMapPath, {});
+const usedImages = new Set();
+
+async function usePhoto(scene, query) {
+  const cached = photoCache[scene.id];
+  if (cached && cached.query === query && !rejected.has(cached.image) && exists(path.join(stockDir, cached.file))) {
+    usedImages.add(cached.image);
+    return cached;
+  }
+  const avoid = new Set([...rejected, ...usedImages]);
+  const p = await fetchPhoto(query, { dir: stockDir, name: `photo-${scene.id}`, width: spec.width, height: spec.height, avoid, log: console.log });
+  const rec = { query, file: p.file, width: p.width, height: p.height, source: p.source, title: p.title, license: p.license, free: p.free, author: p.author, page: p.page, image: p.image };
+  photoCache[scene.id] = rec;
+  usedImages.add(p.image);
+  await writeFile(photoMapPath, JSON.stringify(photoCache, null, 2));
+  return rec;
+}
+
+const SOURCE_NAME = { commons: "Wikimedia Commons", openverse: "Openverse", archive: "Internet Archive", ddg: "Web", bing: "Web" };
+function applyPhoto(scene, p, label, why) {
+  scene.type = "photo";
+  scene.src = `stock/${slug}/${p.file}`;
+  scene.mediaAspect = Number((p.width / p.height).toFixed(3));
+  scene.credit = `${SOURCE_NAME[p.source] || p.source}${p.free ? ` · ${p.license}` : ""}`;
+  stockMap[scene.id] = {
+    clipId: p.image,
+    kind: "photo",
+    query: p.query,
+    title: p.title || "",
+    creator: p.author || "",
+    license: p.license,
+    free: p.free,
+    pageUrl: p.page,
+    file: p.file,
+  };
+  console.log(`${label} ok photo ${p.width}x${p.height} from ${p.source}${p.free ? ` (${p.license})` : " (licence unknown - check before publishing)"}${why ? ` - ${why}` : ""}`);
+}
 
 const pexelsErrors = [];
-const stockScenes = spec.scenes.filter((s) => s.type === "stock");
+const stockScenes = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo");
 for (const [i, scene] of stockScenes.entries()) {
-  const label = `pexels ${i + 1}/${stockScenes.length} ${scene.id}`;
+  const label = `media ${i + 1}/${stockScenes.length} ${scene.id}`;
+  const tick = () => progress.set("pexels", (i + 1) / stockScenes.length, `pexels/photos ${i + 1}/${stockScenes.length}`);
   try {
+    if (scene.type === "photo") {
+      applyPhoto(scene, await usePhoto(scene, scene.photo), label);
+      tick();
+      continue;
+    }
     let rec = null;
     let usedQuery = scene.query;
     if (scene.stockId) {
       rec = { id: String(scene.stockId), title: `Pexels ${scene.stockId}`, pageUrl: `https://www.pexels.com/video/${scene.stockId}/`, creator: {} };
     } else {
-      for (const q of queryFallbacks(scene.query)) {
-        const results = (await searchPexels(q)).filter((r) => !rejected.has(String(r.id)));
-        const fresh = results.filter((r) => !usedIds.has(String(r.id)));
-        rec = pickBest(fresh.length ? fresh : results);
-        if (rec) {
-          usedQuery = q;
-          break;
+      const tryPexels = async (queries) => {
+        for (const q of queries) {
+          const results = (await searchPexels(q)).filter((r) => !rejected.has(String(r.id)));
+          const fresh = results.filter((r) => !usedIds.has(String(r.id)));
+          const best = pickBest(fresh.length ? fresh : results);
+          if (best) {
+            usedQuery = q;
+            return best;
+          }
         }
+        return null;
+      };
+      rec = await tryPexels(exactQueries(scene.query));
+      // Names and years (Eisenhower, 1944, GTA) must show up in the clip's title/description/tags,
+      // otherwise Pexels gave a generic look-alike: use a real photo of the exact thing instead.
+      let missing = [];
+      if (rec) {
+        const hay = `${rec.title} ${rec.description || ""} ${(rec.tags || []).join(" ")}`.toLowerCase();
+        missing = scene.query.split(/\s+/).filter((w) => /^\d{4}s?$/.test(w) || /^[A-Z][A-Za-z0-9]/.test(w)).filter((w) => !hay.includes(w.toLowerCase()));
+      }
+      if (rec && missing.length) {
+        try {
+          applyPhoto(scene, await usePhoto(scene, scene.query), label, `Pexels clip didn't show ${missing.join(", ")}`);
+          tick();
+          continue;
+        } catch {
+          console.log(`${label} no photo for "${scene.query}" - keeping the closest Pexels clip`);
+        }
+      }
+      if (!rec) {
+        try {
+          applyPhoto(scene, await usePhoto(scene, scene.query), label, "no Pexels video for these words");
+          tick();
+          continue;
+        } catch (e) {
+          console.log(`${label} no photo either (${e.message.split("\n")[0]})`);
+        }
+        rec = await tryPexels(looseQueries(scene.query));
       }
     }
     if (!rec) {
-      pexelsErrors.push(`${scene.id}: no Pexels video for "${scene.query}" - use simpler, common words (e.g. "city street night")`);
+      pexelsErrors.push(`${scene.id}: no Pexels video or photo for "${scene.query}" - use simpler, common words (e.g. "city street night")`);
       console.log(`${label} NONE for "${scene.query}"`);
       continue;
     }
@@ -191,8 +264,8 @@ for (const [i, scene] of stockScenes.entries()) {
       pageUrl: rec.pageUrl || `https://www.pexels.com/video/${rec.id}/`,
       file,
     };
-    console.log(`${label} ok clip ${rec.id}${usedQuery !== scene.query ? ` (searched "${usedQuery}")` : ""}`);
-    progress.set("pexels", (i + 1) / stockScenes.length, `pexels ${i + 1}/${stockScenes.length}`);
+    console.log(`${label} ok Pexels clip ${rec.id}${usedQuery !== scene.query ? ` (searched "${usedQuery}")` : ""}`);
+    tick();
   } catch (e) {
     pexelsErrors.push(`${scene.id}: ${e.message.split("\n")[0]}`);
     console.log(`${label} FAIL ${e.message.split("\n")[0]}`);
@@ -323,7 +396,7 @@ let totalFrames = 0;
 const KEEP = [
   "id", "type", "durationInFrames", "vo", "captionId", "captionText", "captionPos", "src", "startFrom",
   "kicker", "headline", "sub", "align", "panelTitle", "rows", "badge", "left", "right", "value", "label", "cta",
-  "bg", "fg", "muted", "accent", "top", "style", "motion",
+  "bg", "fg", "muted", "accent", "top", "style", "motion", "credit", "mediaAspect",
 ];
 const resolvedScenes = spec.scenes.map((s) => {
   const durationInFrames = Math.max(1, Math.round((durations[s.id] + TAIL) * spec.fps));
@@ -339,7 +412,7 @@ await writeFile(
     `export const videoSpec: VideoSpec = ${JSON.stringify(resolved, null, 2)};\n`,
 );
 const seconds = totalFrames / spec.fps;
-console.log(`${resolvedScenes.length} scenes, ${seconds.toFixed(1)}s (${stockScenes.length} Pexels shots, ${resolvedScenes.length - stockScenes.length} CSS screens)`);
+console.log(`${resolvedScenes.length} scenes, ${seconds.toFixed(1)}s (${stockScenes.filter((x) => x.type === "stock").length} Pexels videos, ${stockScenes.filter((x) => x.type === "photo").length} photos, ${resolvedScenes.length - stockScenes.length} CSS screens)`);
 
 // package: everything about this video next to the render
 await mkdir(path.join(outDir, "audio"), { recursive: true });
@@ -366,7 +439,7 @@ await writeFile(
     "",
     ...resolvedScenes.map((s, i) => {
       const src = spec.scenes[i];
-      const vis = s.type === "stock" ? `Pexels ${stockMap[s.id]?.clipId} "${stockMap[s.id]?.query}"` : `CSS ${s.type}`;
+      const vis = s.type === "stock" ? `Pexels ${stockMap[s.id]?.clipId} "${stockMap[s.id]?.query}"` : s.type === "photo" ? `photo "${stockMap[s.id]?.query}" ${stockMap[s.id]?.pageUrl}` : `CSS ${s.type}`;
       return `${String(i + 1).padStart(2, "0")} ${s.id} [${vis}] ${(s.durationInFrames / spec.fps).toFixed(1)}s: ${src.say}`;
     }),
     "",
@@ -378,8 +451,9 @@ await writeFile(
     "# Credits",
     "",
     "Videos from Pexels (https://www.pexels.com), free to use under the Pexels License.",
+    "Photos: licence per line below. \"unknown\" = web image, check its page before publishing.",
     "",
-    ...Object.values(stockMap).map((c) => `- ${c.title || `Pexels ${c.clipId}`}${c.creator ? ` by ${c.creator}` : ""} - ${c.pageUrl}`),
+    ...Object.values(stockMap).map((c) => `- ${c.kind === "photo" ? "Photo" : "Video"}: ${c.title || `Pexels ${c.clipId}`}${c.creator ? ` by ${c.creator}` : ""}${c.kind === "photo" ? ` (licence: ${c.free ? c.license : "unknown"})` : ""} - ${c.pageUrl}`),
     "",
     `Voiceover: snipsound (${spec.voice}, speed ${spec.speed})`,
     "",

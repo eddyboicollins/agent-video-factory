@@ -54,18 +54,26 @@ Don't guess. If it says DONE, paste the `VIDEO LINK:` line. If it says stuck or 
 | type | shows | needs |
 |---|---|---|
 | `stock` | full-screen Pexels video | `say`, `query` (optional `kicker`, `headline`) |
+| `photo` | a REAL photo of a specific person, event, place, game or object | `say`, `photo`: what it shows, with names/years, e.g. `"Omaha beach landing 1944"` |
 | `text` | CSS design screen with a big statement | `say`, `headline` (optional `kicker`, `sub`) |
 | `metric` | CSS design screen with a counting number | `say`, `value`, `label` |
 | `panel` | CSS card with rows | `say`, `panelTitle`, `rows: [{"label","value"}]` |
 | `split` | CSS before / after columns | `say`, `left` + `right`: `{"title","items":[...]}` |
 | `end` | CSS closing card | `say`, `headline` |
 
-Rules the checker enforces: max 4 `stock` scenes in a row, then a CSS screen (`text`/`metric`/`panel`/`split`).
+Rules the checker enforces: max 4 footage scenes (`stock`/`photo`) in a row, then a CSS screen (`text`/`metric`/`panel`/`split`).
+
+**stock or photo?** Generic visuals (ocean, city, people working) → `stock`. Specific real things Pexels can't have
+(WW2, a famous person, a named game like GTA 6, a historic place) → change that scene's type to `photo`.
+If a `stock` query finds no Pexels video, `make` uses a real photo automatically. Want to see what photos exist first?
+`npm run images -- "Omaha beach landing 1944"` prints a text list (size, licence, description) - no vision needed.
 
 ## Making it look good (optional — defaults already vary)
 
-- `"look"` (top level): colour mood. `midnight`, `ember`, `forest`, `royal`, `sunset`, `gold`, `ocean`, `mono`.
-  `npm run new` already picks one; change it to fit the topic (e.g. `ember` for fire, `forest` for nature, `mono` for serious).
+- Colour (top level), pick ONE that fits the topic:
+  - `"look"`: `midnight`, `ember`, `forest`, `royal`, `sunset`, `gold`, `ocean`, `mono`, `crimson`, `rust`, `teal`, `olive`, `sand`, `slate`, `mint`, `plum`
+    (e.g. `olive` or `sand` for war/history, `crimson` for danger, `teal` for health, `mono` for serious).
+  - or `"accent": "#D9772B"`: any colour you like. The engine builds the whole palette from it and tones down neon.
 - CSS screens rotate their designs automatically. To choose one yourself, add to that scene:
   - `"style"`: `grid`, `rings`, `stripes`, `dots`, `blocks`, `orbit`, `ghost` (giant outline word)
   - `"motion"` (headline animation): `rise`, `slide`, `type` (typewriter), `pop`

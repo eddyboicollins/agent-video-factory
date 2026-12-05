@@ -43,7 +43,7 @@ for (const [i, s] of spec.scenes.entries()) {
   const file = path.join(dir, `${n}.jpg`);
   await run(ffmpeg, ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", video, "-frames:v", "1", "-vf", `scale=${thumbW}:-2`, "-q:v", "4", file], { capture: true, allowFail: true });
   const clip = meta.stockMap?.[s.id];
-  index.push(`${n}.jpg  ${s.id}  ${s.type === "stock" ? `Pexels clip ${clip?.clipId} for "${clip?.query}"` : `CSS ${s.type}`}`);
+  index.push(`${n}.jpg  ${s.id}  ${s.type === "stock" ? `Pexels clip ${clip?.clipId} for "${clip?.query}"` : s.type === "photo" ? `photo for "${clip?.query}" (${clip?.pageUrl})` : `CSS ${s.type}`}`);
 }
 const cols = spec.width > spec.height ? 4 : 6;
 const rows = Math.ceil(spec.scenes.length / cols);
@@ -55,6 +55,6 @@ console.log(`contact sheet: ${sheet}`);
 console.log(`stills:        ${dir}`);
 console.log(index.join("\n"));
 console.log("");
-console.log("look at the sheet. For any Pexels shot that does not match its sentence (wrong subject, text/logos, ugly):");
+console.log("look at the sheet. For any Pexels shot or photo that does not match its sentence (wrong subject, text/logos, watermark, ugly):");
 console.log(`  npm run swap -- ${slug} <scene-id> [<scene-id> ...]`);
 console.log("if all shots fit: you are done.");

@@ -15,6 +15,7 @@
     "doctor": "node cli/doctor.mjs",
     "new": "node cli/new.mjs",
     "check": "node cli/check.mjs",
+    "images": "node cli/images.mjs",
     "make": "node my-video/scripts/pipeline.mjs",
     "status": "node cli/status.mjs",
     "verify": "node cli/verify.mjs",

@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SPECS, WORKSPACE } from "./paths.mjs";
 
-export const STOCK_TYPES = ["stock"];
+export const STOCK_TYPES = ["stock", "photo"]; // footage: Pexels video or a real photo
 export const CSS_TYPES = ["text", "metric", "panel", "split", "end"];
 export const TYPES = [...STOCK_TYPES, ...CSS_TYPES];
 /** At most this many Pexels shots in a row before a CSS design screen must appear. */
@@ -29,7 +29,60 @@ export const LOOKS = {
   gold: { bg: "#11100A", surface: "#1E1C12", accent: "#F2C14E" },
   ocean: { bg: "#07121A", surface: "#0E2130", accent: "#2EC4D6" },
   mono: { bg: "#0C0C0C", surface: "#1A1A1A", accent: "#F4F4F4" },
+  crimson: { accent: "#E5484D" },
+  rust: { accent: "#D9772B" },
+  teal: { accent: "#12A594" },
+  olive: { accent: "#A3B14A" },
+  sand: { accent: "#D9B98C" },
+  slate: { accent: "#8DA4C4" },
+  mint: { accent: "#7BE0B0" },
+  plum: { accent: "#C06BD0" },
 };
+
+// ---- colour maths: one accent -> a calm palette (unslop: tinted neutrals, one accent, no neon)
+const hexToHsl = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: sat, l };
+};
+const hslToHex = ({ h, s, l }) => {
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return "#" + [f(0), f(8), f(4)].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+};
+/** Tame an accent (no neon, readable on dark) and build tinted neutrals around its hue. */
+export function paletteFromAccent(hex) {
+  const c = hexToHsl(hex);
+  const notes = [];
+  const tamed = { ...c };
+  if (c.s > 0.85 && c.l > 0.4 && c.l < 0.65) {
+    tamed.s = 0.75;
+    notes.push("too neon - toned down");
+  }
+  if (c.l < 0.45) {
+    tamed.l = 0.55;
+    notes.push("too dark to read on a dark background - lightened");
+  }
+  const h = c.h;
+  const tint = c.s < 0.08 ? 0 : 0.22; // grey accents get grey neutrals
+  return {
+    notes,
+    theme: {
+      accent: hslToHex(tamed),
+      bg: hslToHex({ h, s: tint, l: 0.055 }),
+      surface: hslToHex({ h, s: tint * 0.9, l: 0.105 }),
+      fg: hslToHex({ h, s: tint * 0.3, l: 0.95 }),
+      muted: hslToHex({ h, s: tint * 0.5, l: 0.66 }),
+      hairline: "rgba(255,255,255,0.10)",
+    },
+  };
+}
 
 export const DEFAULT_THEME = {
   bg: "#0B0D12",
@@ -89,23 +142,25 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     .replace(/^-+|-+$/g, "");
   if (slug !== slugRaw) fixes.push(`slug "${slugRaw}" -> "${slug}"`);
 
-  let lookTheme = {};
-  if (raw.look !== undefined) {
-    const key = String(raw.look).toLowerCase().trim();
-    if (LOOKS[key]) lookTheme = LOOKS[key];
-    else fixes.push(`look "${raw.look}" is unknown - using midnight (looks: ${Object.keys(LOOKS).join(", ")})`);
+  // colour: "accent" (any hex) wins, else "look", else a look picked from the slug,
+  // so a video is never stuck on the same default blue.
+  const looks = Object.keys(LOOKS);
+  let lookKey = raw.look !== undefined ? String(raw.look).toLowerCase().trim() : "";
+  if (lookKey && !LOOKS[lookKey]) {
+    fixes.push(`look "${raw.look}" is unknown - picking one (looks: ${looks.join(", ")})`);
+    lookKey = "";
   }
-  const theme = { ...DEFAULT_THEME, ...lookTheme, ...(raw.theme && typeof raw.theme === "object" ? raw.theme : {}) };
-  if (raw.accent !== undefined) theme.accent = raw.accent;
-  for (const k of Object.keys(DEFAULT_THEME)) {
-    if (typeof theme[k] !== "string") {
-      fixes.push(`theme.${k} was not text - using the default`);
-      theme[k] = DEFAULT_THEME[k];
-    }
-  }
-  if (!isHex(theme.accent)) {
-    fixes.push(`accent "${theme.accent}" is not a 6-digit hex like "#3FA7D6" - using the default`);
-    theme.accent = DEFAULT_THEME.accent;
+  let accent = isHex(raw.accent) ? raw.accent.toUpperCase() : null;
+  if (raw.accent !== undefined && !accent) fixes.push(`accent "${raw.accent}" is not a 6-digit hex like "#D9772B" - ignored`);
+  if (accent === "#3FA7D6" && !lookKey) accent = null; // old template default, not a real choice
+  if (!accent && !lookKey) lookKey = looks[[...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % looks.length];
+  const base = accent || LOOKS[lookKey].accent;
+  const pal = paletteFromAccent(base);
+  if (accent && pal.notes.length) fixes.push(`accent ${accent} ${pal.notes.join(", ")} -> ${pal.theme.accent}`);
+  const preset = lookKey && LOOKS[lookKey].bg && !accent ? LOOKS[lookKey] : {};
+  const theme = { ...DEFAULT_THEME, ...pal.theme, ...preset, ...(accent ? { accent: pal.theme.accent } : {}) };
+  if (raw.theme && typeof raw.theme === "object") {
+    for (const [k, v] of Object.entries(raw.theme)) if (k in DEFAULT_THEME && typeof v === "string") theme[k] = v;
   }
 
   const spec = {
@@ -136,8 +191,12 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     }
     const s = { ...input };
     let type = typeof s.type === "string" ? s.type.trim().toLowerCase() : "";
-    if (type === "image" || type === "photo" || type === "video" || type === "broll" || type === "b-roll") {
-      fixes.push(`scene #${n}: type "${s.type}" -> "stock" (Pexels VIDEO only, never photos)`);
+    if (type === "image" || type === "picture" || type === "archive") {
+      fixes.push(`scene #${n}: type "${s.type}" -> "photo"`);
+      type = "photo";
+    }
+    if (type === "video" || type === "broll" || type === "b-roll" || type === "pexels") {
+      fixes.push(`scene #${n}: type "${s.type}" -> "stock"`);
       type = "stock";
     }
     if (!type) {
@@ -162,7 +221,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     const where = `scene #${n} (${id}, ${type})`;
 
     // text fields: numbers -> strings, objects dropped
-    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos", "style", "motion"]) {
+    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos", "style", "motion", "photo"]) {
       if (s[k] === undefined || s[k] === null) continue;
       if (typeof s[k] === "number") s[k] = String(s[k]);
       if (typeof s[k] !== "string") {
@@ -190,9 +249,16 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     }
 
     // per-type content
-    if (type === "stock") {
+    if (type === "photo") {
+      if (!s.photo && s.query) {
+        s.photo = s.query;
+        delete s.query;
+      }
+      if (!s.photo) errors.push(`${where}: missing "photo" (what the real photo shows, e.g. "Omaha beach landing 1944")`);
+    } else if (type === "stock") {
       if (!s.query && !s.stockId) errors.push(`${where}: missing "query" (2-4 words describing the Pexels video, e.g. "dog running beach")`);
-    } else if (s.query || s.stockId) {
+    } else if (s.query || s.stockId || s.photo) {
+      delete s.photo;
       fixes.push(`${where}: removed "query" - ${type} is a CSS design screen (no video behind it)`);
       delete s.query;
       delete s.stockId;
@@ -220,8 +286,8 @@ export function validateSpec(raw, { file = "spec" } = {}) {
       fixes.push(`${where}: align "${s.align}" -> "center"`);
       s.align = "center";
     }
-    if (s.style && (type === "stock" || !STYLES.includes(s.style))) {
-      if (type !== "stock") fixes.push(`${where}: style "${s.style}" is unknown - auto (styles: ${STYLES.join(", ")})`);
+    if (s.style && (STOCK_TYPES.includes(type) || !STYLES.includes(s.style))) {
+      if (!STOCK_TYPES.includes(type)) fixes.push(`${where}: style "${s.style}" is unknown - auto (styles: ${STYLES.join(", ")})`);
       delete s.style;
     }
     if (s.motion && !MOTIONS.includes(s.motion)) {
@@ -246,20 +312,22 @@ export function validateSpec(raw, { file = "spec" } = {}) {
   let run = 0;
   let runStart = 0;
   spec.scenes.forEach((s, i) => {
-    if (s.type === "stock") {
+    if (STOCK_TYPES.includes(s.type)) {
       if (run === 0) runStart = i;
       run++;
       if (run === MAX_STOCK_RUN + 1) {
         errors.push(
-          `rhythm: scenes #${runStart + 1}-#${i + 1} are ${run} Pexels shots in a row - change one of them (e.g. #${i}) to "text" or "metric" so a CSS design screen breaks it up (max ${MAX_STOCK_RUN} in a row)`,
+          `rhythm: scenes #${runStart + 1}-#${i + 1} are ${run} footage shots (stock/photo) in a row - change one of them (e.g. #${i}) to "text" or "metric" so a CSS design screen breaks it up (max ${MAX_STOCK_RUN} in a row)`,
         );
       }
     } else run = 0;
   });
-  const stockCount = spec.scenes.filter((s) => s.type === "stock").length;
-  if (spec.scenes.length >= 3 && stockCount === 0) errors.push(`no "stock" scenes - Pexels video is required: make most scenes "stock" with a "query"`);
-  if (spec.scenes.length >= 4 && stockCount === spec.scenes.length) {
-    errors.push(`every scene is "stock" - add at least one "text" or "metric" CSS design screen to change the rhythm`);
+  const footage = spec.scenes.filter((s) => STOCK_TYPES.includes(s.type)).length;
+  const videos = spec.scenes.filter((s) => s.type === "stock").length;
+  if (spec.scenes.length >= 3 && footage === 0) errors.push(`no "stock" scenes - Pexels video is required: make most scenes "stock" with a "query"`);
+  if (spec.scenes.length >= 6 && videos === 0) errors.push(`no "stock" (Pexels video) scenes - use "photo" only for specific real things; most footage should be "stock"`);
+  if (spec.scenes.length >= 4 && footage === spec.scenes.length) {
+    errors.push(`every scene is footage - add at least one "text" or "metric" CSS design screen to change the rhythm`);
   }
 
   return { spec, errors, fixes };
