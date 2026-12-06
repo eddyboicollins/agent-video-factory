@@ -25,23 +25,25 @@ commands and instead of editing the JSON file - same steps, safer:
 
 Without those tools, use the `npm run` commands below.
 
-## Never do these
+## How to work
 
-- **The user comes first.** If the user says *wait*, *stop*, *hold on*, *no*, or asks something: stop at once. Run no more tools or commands, answer them, and wait until they say go on.
+You are smart - use your judgment and every tool you have (web search, fetching pages, the shell, reading files).
+The steps below are a good default path, not a cage. What matters is what the user asked for.
 
-- Never read `my-video/`, `tools/`, `node_modules/`, `archive/`, `outputs/` or any spec except the one `npm run new` just made. You don't need them, and they will confuse you.
-- **Files the user gives you** (a path like `C:\...\brand docs`, an uploaded file, a design `.md`): read them - only those, read-only.
-  Use them as the source: their facts for `say`/`--facts`, their colours/fonts/CSS for `look`/`accent`/`design`/`html` scenes.
-  Never edit, run or copy files outside this repo, and never browse folders the user didn't point you to.
-- Never write a spec by hand or copy another one. Always start with `npm run new` (it sets the length and the rhythm).
-- Something seems missing or broken? Run `npm run doctor` and do what it says. Never guess, never reinstall.
-- Never install anything (no winget, choco, pip, Python, ffmpeg, global npm packages). The only setup is `npm install`.
-- Never use other video tools or skills (hyperframes, media-use, HeyGen, Remotion skills), and never write your own scrapers: use the commands below.
-- Never edit files in `my-video/` or `tools/`. You only write `specs/<slug>.json` (and `specs/scenes/*.html`).
-- Never use other TTS or music. Never turn captions off.
-- Never chain commands with `&&` (PowerShell). Run one command at a time, from the repo root.
-- Never run a command in the background, and never read a running command's output file or poll it. Every command here finishes by itself in about a minute or less - just wait for its output.
-- Never write scripts (Python, Node, PowerShell) to read or edit the spec. To see all scenes: `npm run scenes -- specs/<slug>.json`. To change one: edit that scene in the file.
+- **The user comes first.** If the user says *wait*, *stop*, *hold on*, *no*, or asks something: stop, answer them, and wait until they say go on.
+- **The user's own material comes first.** They gave you a video link? The footage comes from THAT video: transcribe it,
+  cut its moments with `video_cut_clip` / `npm run cut`, and put them in the scenes as `"clip"` - replace the template's
+  Pexels scenes with those clips. They gave you files, a design `.md`, brand docs, facts? Read them and follow them exactly.
+  The template from `npm run new` and the checks are defaults; bend them to what the user wants.
+- Need to know something (the time, a fact, what a page says)? Find out with your tools instead of guessing.
+- Start a video with `npm run new` / `video_new_video` (it sets the length and rhythm), then change the spec with the tools.
+- Something broken? `npm run doctor` says what to fix.
+
+What keeps the engine working (please keep these):
+- Don't edit `my-video/`, `tools/` or `cli/` - that's the engine. Your files are `specs/<slug>.json` and `specs/scenes/*.html`.
+- Keep the snipsound voice and the captions. Make videos with this repo's tools, not other video tools.
+- After `make`, the render runs in the background: tell the user and stop - don't poll it. The user gets a window and a notification.
+- Ask before installing software or deleting things.
 
 ## Steps
 

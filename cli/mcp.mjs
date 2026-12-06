@@ -488,8 +488,9 @@ const INSTRUCTIONS = `THE USER COMES FIRST: if the user says wait, stop, hold on
 Facts first: for news, recent events, numbers, people or products, use your web search tool BEFORE writing, and pass what you found as "facts" to video_new_video. Never invent facts.
 Video tools for this repo (also read AGENTS.md). Order: video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK -> video_find_media, then fix CHECK lines -> video_make_video -> tell the user and STOP.
 Generic visuals: Pexels (video_search_videos, set "stockId"). Real footage of a real moment (news, a person speaking, a launch, a trailer): video_search_web_videos -> video_transcribe (find the moment) -> video_cut_clip -> set "clip". A specific person/game/product/place/event: video_search_photos, set "type":"photo" + "photoUrl". A video ABOUT a named thing (a game, person, product...) must show it: pass "subject" to video_new_video, and use real photos for every scene that names something specific.
-Files or folders the user points you to (brand docs, a design .md, uploads, anywhere on the computer): read them with your read tool, read-only, and follow them exactly (facts, colours, fonts, CSS). Never edit or run anything outside this repo.
-Scene types: ${TYPES.join(", ")}. Blocks: ${BLOCKS.join(", ")}. Never write scripts, and never read this repo's my-video/, tools/, outputs/, archive/ folders.`;
+THE USER'S OWN MATERIAL COMES FIRST: they gave a video link -> its moments ARE the footage: transcribe it, cut clips (video_cut_clip) and set "clip" on the footage scenes instead of Pexels. They gave files, a design .md, brand docs or facts -> read them and follow them exactly.
+Use your own judgment and all your tools (web search, fetch, shell, reading files). The order above and the template from video_new_video are defaults - bend them to what the user asked. Find out what you need (the time, a fact) instead of guessing.
+Scene types: ${TYPES.join(", ")}. Blocks: ${BLOCKS.join(", ")}. Keep the engine intact: don't edit my-video/, tools/, cli/; your files are specs/.`;
 
 // ------------------------------------------------------------------ JSON-RPC over stdio
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
