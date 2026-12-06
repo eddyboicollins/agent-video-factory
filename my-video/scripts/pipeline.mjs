@@ -17,7 +17,6 @@
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadSpec, printReport } from "../../cli/lib/spec.mjs";
@@ -54,15 +53,6 @@ const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
 /** true inside the background worker that does the real work */
 const WORKER = flags.has("--worker");
-// The background job runs at low priority: everything it starts (render browser, ffmpeg, voice)
-// inherits it, so the PC stays smooth - the render just yields when you use the computer.
-if (WORKER) {
-  try {
-    os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
-  } catch {
-    /* not allowed here - fine */
-  }
-}
 /** npm run assets: find + check media for every scene, write the picks into the spec, stop (no voice, no render) */
 const ASSETS = flags.has("--assets");
 const optValue = (name) => {
@@ -821,22 +811,7 @@ step(7, `render (${seconds.toFixed(0)}s of video - this takes a few minutes)`);
 const cli = remotionCli();
 if (!cli) fail("video engine not installed. Run: npm install   then run the same command again");
 let lastPct = -10;
-// Be a good citizen on the user's PC (like desktop editors): a few render tabs instead of one per
-// core pair, capped by free memory (~1 GB each), the GPU for drawing, a lighter encoder, small caches.
-// VIDEO_CONCURRENCY=n overrides the number of render tabs.
-const freeGb = os.freemem() / 1e9;
-const tabs = Number(process.env.VIDEO_CONCURRENCY) || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 4), Math.floor(freeGb - 1.5)));
-const gentle = [
-  `--concurrency=${tabs}`,
-  "--x264-preset=veryfast",
-  "--crf=20",
-  "--offthreadvideo-cache-size-in-bytes=536870912",
-  "--offthreadvideo-video-threads=2",
-  "--hardware-acceleration=if-possible",
-];
-const gpu = process.platform === "win32" ? ["--gl=angle"] : [];
-console.log(`render settings: ${tabs} render tab(s), ${gpu.length ? "GPU drawing, " : ""}low priority (free memory ${freeGb.toFixed(1)} GB)`);
-const renderOnce = (extra) => run(process.execPath, [cli, "render", "Video", outFile, `--props=${propsFile}`, "--log=info", ...gentle, ...extra], {
+const r = await run(process.execPath, [cli, "render", "Video", outFile, `--props=${propsFile}`, "--log=info"], {
   cwd: ROOT,
   allowFail: true,
   onLine: (l) => {
@@ -851,13 +826,6 @@ const renderOnce = (extra) => run(process.execPath, [cli, "render", "Video", out
     } else if (/error|Error|failed/.test(l)) console.log(l);
   },
 });
-let r = await renderOnce(gpu);
-if ((r.code !== 0 || !exists(outFile)) && gpu.length) {
-  // some GPUs/drivers can't draw headless: render again on the CPU
-  console.log("GPU drawing failed - rendering again without it");
-  lastPct = -10;
-  r = await renderOnce([]);
-}
 if (r.code !== 0 || !exists(outFile)) {
   console.log((r.err || "").trim().split("\n").slice(-15).join("\n"));
   fail("render failed - the error is above. Run: npm run doctor");
