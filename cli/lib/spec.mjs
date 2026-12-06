@@ -28,6 +28,47 @@ const BLOCK_NEEDS = {
 };
 export const BRANDS = path.join(WORKSPACE, "brands");
 
+// ---- language of the sentences vs the snipsound voice
+const LANG_NAME = { en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", de: "German", nl: "Dutch", hi: "Hindi", ja: "Japanese", zh: "Chinese", ar: "Arabic", ru: "Russian", uk: "Ukrainian", el: "Greek" };
+/** A good snipsound voice per language (all from its catalog). */
+const VOICE_FOR = { en: "af_heart", fr: "ff_siwis", es: "ef_dora", it: "if_sara", pt: "pf_dora", de: "de_DE-mls-medium", nl: "nl_BE-rdh-medium", hi: "hf_alpha", ja: "jf_alpha", zh: "zf_xiaobei", uk: "uk_UA-ukrainian_tts-medium", el: "el_GR-rapunzelina-medium" };
+const KOKORO_LANG = { a: "en", b: "en", e: "es", f: "fr", h: "hi", i: "it", j: "ja", p: "pt", z: "zh" };
+/** "ff_siwis" -> fr, "fr_FR-mls-medium-s2" -> fr, "af_heart"/"ph_silas" -> en */
+function voiceLang(id) {
+  const v = String(id || "");
+  const piper = v.match(/^([a-z]{2})_[A-Z]{2}-/);
+  if (piper) return piper[1];
+  if (/^ph_/.test(v)) return "en";
+  const k = v.match(/^([a-z])[fm]_/);
+  return k ? KOKORO_LANG[k[1]] || null : null;
+}
+const STOP = {
+  en: /\b(the|and|is|are|of|to|in|that|this|with|for|you|it|was|on)\b/g,
+  fr: /\b(le|la|les|des|est|une|et|pour|dans|avec|ce|qui|que|du|sur|pas|au|aux|sont|il|elle)\b/g,
+  es: /\b(el|los|las|es|una|y|para|con|que|del|por|en|son|como|pero|muy)\b/g,
+  it: /\b(il|gli|che|una|per|con|della|del|sono|non|questo|anche|nel|alla)\b/g,
+  pt: /\b(os|as|uma|para|com|que|não|do|da|são|em|mas|isso|muito)\b/g,
+  de: /\b(der|die|das|und|ist|nicht|ein|eine|mit|für|auf|den|dem|sich|auch)\b/g,
+  nl: /\b(de|het|een|en|is|niet|van|met|voor|op|dat|zijn|ook)\b/g,
+};
+/** Rough language of a text: script first, then common words. null = can't tell (short / mixed). */
+function guessLang(text) {
+  const t = String(text || "");
+  const letters = t.replace(/[\s\d\p{P}\p{S}]/gu, "").length || 1;
+  const share = (re) => (t.match(re) || []).length / letters;
+  if (share(/[؀-ۿ]/g) > 0.3) return "ar";
+  if (share(/[぀-ヿ]/g) > 0.1) return "ja";
+  if (share(/[一-鿿]/g) > 0.3) return "zh";
+  if (share(/[ऀ-ॿ]/g) > 0.3) return "hi";
+  if (share(/[Ͱ-Ͽ]/g) > 0.3) return "el";
+  if (share(/[Ѐ-ӿ]/g) > 0.3) return /[іїєґ]/i.test(t) ? "uk" : "ru";
+  const lower = t.toLowerCase();
+  const scores = Object.entries(STOP).map(([k, re]) => [k, (lower.match(re) || []).length]).sort((a, b) => b[1] - a[1]);
+  const words = lower.split(/\s+/).filter(Boolean).length;
+  const [best, n] = scores[0];
+  return words >= 8 && n >= 3 && n > scores[1][1] * 1.5 ? best : null;
+}
+
 /** Split an .html file into { html, css } (all <style> blocks become css). */
 function readHtmlFile(file) {
   const raw = readFileSync(file, "utf8");
@@ -513,6 +554,21 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     if (len > MAX_STOCK_RUN + 2) errors.push(msg);
     else fixes.push(`${msg} (optional)`);
   }
+  // ---- the voice must speak the language of the sentences (an English voice can't read French: TTS fails on every line)
+  {
+    const said = spec.scenes.map((s) => s.say || "").join(" ");
+    const want = guessLang(said);
+    const have = voiceLang(spec.voice);
+    if (want && have && want !== have) {
+      const pick = VOICE_FOR[want];
+      errors.push(
+        pick
+          ? `voice: the sentences are in ${LANG_NAME[want]} but the voice "${spec.voice}" speaks ${LANG_NAME[have] || have} - set "voice": "${pick}" at the top of the spec (video_update_video {"voice": "${pick}"})`
+          : `voice: the sentences are in ${LANG_NAME[want] || want}, and the voice has no ${LANG_NAME[want] || want} - write the sentences in a language it has (English, French, Spanish, Italian, Portuguese, German, Dutch, Hindi, Japanese, Chinese...)`,
+      );
+    }
+  }
+
   // ---- length: the voice sets the length, so the scene count must match the target ("seconds" from npm run new)
   const target = Number(raw.seconds);
   const words = spec.scenes.reduce((n, s) => n + (s.say ? s.say.trim().split(/\s+/).length : 0), 0);

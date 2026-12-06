@@ -286,7 +286,7 @@ const TOOLS = [
   },
   {
     name: "update_video",
-    description: `Change video-wide settings. "set" may hold: "title"; "look" (${Object.keys(LOOKS).join(", ")}) or "accent" ("#D9772B"); "design": {"font", "captions" (${DESIGN.captions.join("/")}), "grade" (${DESIGN.grade.join("/")}), "texture" (${DESIGN.texture.join("/")}), "transition" (${DESIGN.transition.join("/")})}; "brand" (a name from video_brand_kit); "seconds" (target length).`,
+    description: `Change video-wide settings. "set" may hold: "title"; "look" (${Object.keys(LOOKS).join(", ")}) or "accent" ("#D9772B"); "design": {"font", "captions" (${DESIGN.captions.join("/")}), "grade" (${DESIGN.grade.join("/")}), "texture" (${DESIGN.texture.join("/")}), "transition" (${DESIGN.transition.join("/")})}; "brand" (a name from video_brand_kit); "seconds" (target length); "voice" (must speak the sentences' language: English af_heart, French ff_siwis, Spanish ef_dora, Italian if_sara, Portuguese pf_dora, German de_DE-mls-medium, Hindi hf_alpha, Japanese jf_alpha, Chinese zf_xiaobei).`,
     inputSchema: { type: "object", properties: { spec: specArg, set: { type: "object", additionalProperties: true } }, required: ["spec", "set"] },
     run: async ({ spec, set }) => {
       const file = specFile(spec);
