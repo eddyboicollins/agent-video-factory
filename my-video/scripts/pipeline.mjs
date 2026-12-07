@@ -655,8 +655,15 @@ if (todo.length) {
     }
   };
   process.on("exit", releaseTts);
+  // Lines recorded in an earlier run that stopped (crash, stop, restart) are kept: each recorded take is
+  // remembered with its text/voice/speed, so a restart records only the missing or changed lines.
+  const takesPath = path.join(voDir, "takes.json");
+  const takes = await readJson(takesPath, {});
+  const haveTake = (s) => exists(rawWav(s)) && takes[s.id] === lineKey(s);
+  const kept = todo.filter(haveTake).length;
+  if (kept) console.log(`${kept} line(s) already recorded in an earlier run - kept`);
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const pending = todo.filter((s) => !exists(rawWav(s)) || attempt === 1);
+    const pending = todo.filter((s) => !haveTake(s));
     if (!pending.length) break;
     if (attempt === 2) console.log(`retrying ${pending.length} failed line(s)...`);
     for (const s of pending) await rm(rawWav(s), { force: true });
@@ -668,14 +675,27 @@ if (todo.length) {
       onLine: (l) => {
         if (!l.trim()) return;
         console.log(l.replace(/ -> .*$/, ""));
-        const m = l.match(/^TTS (\d+)\/(\d+)/);
-        if (m) progress.set("voice", Number(m[1]) / Number(m[2]), `voice ${m[1]}/${m[2]}`);
+        const m = l.match(/^TTS (\d+)\/(\d+)( ok)?/);
+        if (m) {
+          const done = kept + (todo.length - kept - pending.length) + Number(m[1]);
+          progress.set("voice", done / todo.length, `voice ${done}/${todo.length}`);
+          // remember this take at once, so a crash later doesn't throw it away
+          const s = pending[Number(m[1]) - 1];
+          if (m[3] && s && exists(rawWav(s))) {
+            takes[s.id] = lineKey(s);
+            try {
+              writeFileSync(takesPath, JSON.stringify(takes, null, 1));
+            } catch {
+              /* best effort */
+            }
+          }
+        }
       },
     });
-    if (todo.every((s) => exists(rawWav(s)))) break;
+    if (todo.every((s) => haveTake(s))) break;
   }
   releaseTts(); // the next video may record now
-  const missing = todo.filter((s) => !exists(rawWav(s)));
+  const missing = todo.filter((s) => !haveTake(s));
   if (missing.length) {
     fail(`TTS failed for: ${missing.map((s) => s.id).join(", ")}. Check internet, then run the same command again (finished lines are kept)`);
   }
@@ -699,10 +719,12 @@ if (todo.length) {
     }
     if (!ok) await copyFile(raw, out); // never lose the voice: fall back to the untrimmed take
     lines[s.id] = lineKey(s);
+    delete takes[s.id];
+    await writeFile(linesPath, JSON.stringify(lines, null, 2)); // after every line: a crash here loses nothing
+    await writeFile(takesPath, JSON.stringify(takes, null, 1));
     await rm(raw, { force: true });
     progress.set("trim", (todo.indexOf(s) + 1) / todo.length, "trimming silence");
   }
-  await writeFile(linesPath, JSON.stringify(lines, null, 2));
   console.log(ffmpeg ? `trimmed ${todo.length} line(s)` : "FFmpeg missing - kept untrimmed audio (run npm install to fix)");
 } else {
   step(4, "trim silence - nothing new");
