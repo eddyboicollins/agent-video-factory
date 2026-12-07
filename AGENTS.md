@@ -161,7 +161,8 @@ Don't guess. If it says DONE, paste the `VIDEO LINK:` line. If it says stuck or 
 | `block` | ready-made animated layout, you only fill data (see below) - works for ANY topic | `say`, `block`, + that block's fields |
 | `html` | YOUR own design: HTML + CSS animations (only if you can write good CSS) | `say`, `html` + `css`, or `"file": "specs/scenes/<id>.html"` |
 
-Rules the checker enforces: the length you asked for, max 4 footage scenes (`stock`/`photo`) in a row, then a design screen.
+The mix is yours: all photos, all web clips, all design screens, no Pexels at all - whatever fits the video.
+The checker only suggests breaking up long runs of footage with a design screen; it never forces it.
 `html` and `block` scenes can show footage too: add `"stockId"`/`"query"` (video behind it) or `"photoUrl"`/`"photo"` (`{{media}}` in html, the screen in `phone`/`browser` blocks).
 
 ## Design the video (make every video its own)

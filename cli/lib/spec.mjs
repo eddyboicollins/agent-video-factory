@@ -554,8 +554,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     const mid = spec.scenes[a + Math.floor(len / 2)];
     const ids = spec.scenes.slice(a, b + 1).map((s) => s.id).join(", ");
     const msg = `rhythm: ${len} footage scenes in a row (${ids}) - change "${mid.id}" to "type": "text" and give it a "headline" (3-7 words), keep its "say"`;
-    if (len > MAX_STOCK_RUN + 2) errors.push(msg);
-    else fixes.push(`${msg} (optional)`);
+    fixes.push(`${msg} (optional - your call)`);
   }
   // ---- the voice must speak the language of the sentences (an English voice can't read French: TTS fails on every line)
   {
@@ -589,13 +588,8 @@ export function validateSpec(raw, { file = "spec" } = {}) {
   }
   if (!(target > 0)) fixes.push(`no "seconds" target in the spec - length not checked (npm run new adds it)`);
 
+  // The mix is the director's choice: all photos, all clips, all design screens, no Pexels at all - all fine.
   const footage = spec.scenes.filter((s) => STOCK_TYPES.includes(s.type)).length;
-  const videos = spec.scenes.filter((s) => s.type === "stock").length;
-  if (spec.scenes.length >= 3 && footage === 0) errors.push(`no "stock" scenes - Pexels video is required: make most scenes "stock" with a "query"`);
-  if (spec.scenes.length >= 6 && videos === 0) errors.push(`no "stock" (Pexels video) scenes - use "photo" only for specific real things; most footage should be "stock"`);
-  if (spec.scenes.length >= 4 && footage === spec.scenes.length) {
-    errors.push(`every scene is footage - add at least one "text" or "metric" CSS design screen to change the rhythm`);
-  }
 
   // ---- news / recent / real-world claims need researched facts (web search), never invented ones
   const about = `${raw.title || ""} ${slug}`.replace(/-/g, " ");
