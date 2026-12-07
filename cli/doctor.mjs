@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // npm run doctor -> one line per requirement. Every FAIL line says the exact fix.
 // Nothing here ever asks you to install system software except Node itself.
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { ENGINE, ffmpegPath, ffprobePath, findBrowser, remotionCli } from "./lib/paths.mjs";
@@ -24,7 +25,8 @@ add(hasPkg("gsap"), "animation (gsap)", hasPkg("gsap") ? "installed" : "missing 
 add(Boolean(ffmpegPath()), "ffmpeg (npm)", ffmpegPath() || "missing - run: npm install");
 add(Boolean(ffprobePath()), "ffprobe (npm)", ffprobePath() || "missing - run: npm install");
 const browser = findBrowser();
-add(Boolean(browser), "tts browser", browser || "missing - run: npm install (downloads one)");
+add(Boolean(browser), "tts browser (non-English voices)", browser || "missing - run: npm install (downloads one)");
+add(existsSync(path.join(ENGINE, "..", "node_modules", "kokoro-js", "package.json")), "voice (Kokoro, English)", existsSync(path.join(ENGINE, "..", "node_modules", "kokoro-js", "package.json")) ? "installed (model downloads once, ~90 MB)" : "missing - run: npm install");
 
 // the agent tools (opencode MCP server): must start and list its tools
 {

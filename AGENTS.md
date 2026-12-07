@@ -1,6 +1,6 @@
 # AGENTS.md — how to make a video here
 
-You make narrated videos: **snipsound voiceover + real footage (Pexels videos, real photos) + designed screens + captions**.
+You make narrated videos: **local voiceover (Kokoro / snipsound) + real footage (Pexels videos, real photos) + designed screens + captions**.
 Everything is already set up by `npm install`.
 
 **How this works:** you are the director. Every command prints plain text: search results with titles, tags,
@@ -46,7 +46,7 @@ The steps below are a good default path, not a cage. What matters is what the us
 
 What keeps the engine working (please keep these):
 - Don't edit `my-video/`, `tools/` or `cli/` - that's the engine. Your files are `specs/<slug>.json` and `specs/scenes/*.html`.
-- Keep the snipsound voice and the captions. Make videos with this repo's tools, not other video tools.
+- Keep the built-in voice (Kokoro / snipsound) and the captions. Make videos with this repo's tools, not other video tools.
 - After `make`, the render runs in the background: tell the user and stop - don't poll it. The user gets a window and a notification.
 - Ask before installing software or deleting things.
 

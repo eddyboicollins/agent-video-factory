@@ -4,7 +4,7 @@
  *
  *   1. check     validate the spec (same rules as `npm run check`)
  *   2. pexels    find + download one Pexels VIDEO per "stock" scene
- *   3. voice     snipsound TTS for every scene, all lines in one browser
+ *   3. voice     Kokoro in Node for English voices (no browser); snipsound in a browser for other languages
  *   4. trim      cut leading/trailing silence with the npm FFmpeg (no Python)
  *   5. captions  word timings from the trimmed voice
  *   6. build     write the engine spec (shot length = voice length)
@@ -25,6 +25,8 @@ import {
   OUTPUTS,
   PEXELS,
   TTS,
+  KOKORO_TTS,
+  isKokoroVoice,
   WORKSPACE,
   ffmpegPath,
   findBrowser,
@@ -117,12 +119,14 @@ for (const d of [voDir, stockDir, videoDir, path.join(ROOT, "src", "generated"),
   await mkdir(d, { recursive: true });
 }
 const ffmpeg = ffmpegPath();
+// English Kokoro voices record in Node (no browser, no waiting for other videos); --snipsound forces the browser way
+const useKokoro = isKokoroVoice(spec.voice) && exists(path.join(WORKSPACE, "node_modules", "kokoro-js")) && !flags.has("--snipsound");
 
 // rough time budget per stage (seconds) -> % done + time left (npm run status)
 {
   const stockN = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo").length;
   const newLines = spec.scenes.filter((s) => flags.has("--force-tts") || !exists(path.join(voDir, `${s.id}.wav`))).length;
-  const modelCached = exists(path.join(path.dirname(TTS), ".cache", "browser"));
+  const modelCached = useKokoro ? exists(path.join(path.dirname(KOKORO_TTS), ".cache", "onnx-community")) : exists(path.join(path.dirname(TTS), ".cache", "browser"));
   const words = spec.scenes.reduce((n, s) => n + s.say.split(/\s+/).length, 0);
   const videoSec = words / 2.6 + spec.scenes.length * 0.4;
   const budget = {
@@ -614,7 +618,7 @@ if (pexelsErrors.length && PREVIEW) {
 }
 
 // ---------------------------------------------------------------- 3. voice (TTS)
-step(3, "voiceover (snipsound TTS)");
+step(3, useKokoro ? "voiceover (Kokoro, no browser)" : "voiceover (snipsound TTS)");
 const linesPath = path.join(voDir, "lines.json");
 const lines = await readJson(linesPath, {});
 const lineKey = (s) => JSON.stringify([s.say, spec.voice, spec.speed]);
@@ -624,8 +628,12 @@ const todo = PREVIEW ? [] : spec.scenes.filter((s) => flags.has("--force-tts") |
 console.log(`${spec.scenes.length - todo.length} lines reused, ${todo.length} to record`);
 
 if (todo.length) {
-  const browser = findBrowser();
-  if (!browser) fail("no browser for TTS. Run: npm install   (it downloads one automatically), then run the same command again");
+  const browser = useKokoro ? null : findBrowser();
+  if (!useKokoro && !browser) fail("no browser for TTS. Run: npm install   (it downloads one automatically), then run the same command again");
+  const ttsCall = (jobsFile) =>
+    useKokoro
+      ? { script: KOKORO_TTS, args: [KOKORO_TTS, "batch", jobsFile] }
+      : { script: TTS, args: [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"] };
   // One voice recorder at a time on this PC: every snipsound run uses the same browser profile (it holds the
   // downloaded voice model), and Chrome allows only one browser per profile - two at once both fail every line.
   // Videos made at the same time take turns here (a few seconds per line).
@@ -646,13 +654,14 @@ if (todo.length) {
       return 0;
     }
   };
-  for (let waited = 0; lockOwner(); waited++) {
+  // (Kokoro needs no browser profile, so it never waits)
+  for (let waited = 0; !useKokoro && lockOwner(); waited++) {
     if (waited === 0) console.log("another video is recording its voice - waiting for it to finish (one at a time)");
     progress.set("voice", 0, "waiting for another video's voice to finish");
     await new Promise((r) => setTimeout(r, 3000));
   }
   mkdirSync(path.dirname(ttsLock), { recursive: true });
-  writeFileSync(ttsLock, `${process.pid} ${Date.now()}`);
+  if (!useKokoro) writeFileSync(ttsLock, `${process.pid} ${Date.now()}`);
   const releaseTts = () => {
     try {
       if (readFileSync(ttsLock, "utf8").startsWith(`${process.pid} `)) rmSync(ttsLock, { force: true });
@@ -679,8 +688,8 @@ if (todo.length) {
     for (const s of pending) await rm(rawWav(s), { force: true });
     const jobsFile = path.join(ROOT, ".tmp", `tts-${slug}.json`);
     await writeFile(jobsFile, JSON.stringify(pending.map((s) => ({ text: s.say, out: rawWav(s), voice: spec.voice, speed: spec.speed, lang: spec.lang }))));
-    await run(process.execPath, [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"], {
-      cwd: path.dirname(TTS),
+    await run(process.execPath, ttsCall(jobsFile).args, {
+      cwd: path.dirname(ttsCall(jobsFile).script),
       allowFail: true,
       onLine: (l) => {
         if (!l.trim()) return;
@@ -748,8 +757,8 @@ if (todo.length) {
         batch.forEach((p, k) => (p.out = path.join(voDir, `${s.id}.piece${round}-${k}.wav`)));
         const jobsFile = path.join(ROOT, ".tmp", `tts-${slug}-pieces.json`);
         await writeFile(jobsFile, JSON.stringify(batch.map((p) => ({ text: p.text, out: p.out, voice: spec.voice, speed: spec.speed, lang: spec.lang }))));
-        await run(process.execPath, [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"], {
-          cwd: path.dirname(TTS),
+        await run(process.execPath, ttsCall(jobsFile).args, {
+          cwd: path.dirname(ttsCall(jobsFile).script),
           allowFail: true,
           onLine: (l) => l.trim() && console.log(`  piece (round ${round}) ${l.replace(/ -> .*$/, "")}`),
         });
@@ -773,7 +782,7 @@ if (todo.length) {
   releaseTts(); // the next video may record now
   const missing = todo.filter((s) => !haveTake(s));
   if (missing.length) {
-    fail(`TTS failed for: ${missing.map((s) => s.id).join(", ")}. Check internet, then run the same command again (finished lines are kept)`);
+    fail(`TTS failed for: ${missing.map((s) => s.id).join(", ")}. Check internet, then run the same command again (finished lines are kept)${useKokoro ? " - or add --snipsound to record them in the browser instead" : ""}`);
   }
 
   // ---------------------------------------------------------------- 4. trim

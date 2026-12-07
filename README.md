@@ -2,7 +2,7 @@
 
 A JSON spec becomes a finished MP4 with:
 
-- **Voiceover**: snipsound TTS (Kokoro voices, runs locally in a browser, no API key)
+- **Voiceover**: Kokoro voices run locally in Node (English, no browser, no API key); other languages use snipsound TTS in a browser
 - **Pexels videos**: real footage for every `stock` scene
 - **Real photos** for specific things Pexels doesn't have (WW2, people, named games): Wikimedia Commons, Openverse, Internet Archive, then the web. No API keys, no headless browser
 - **CSS design screens**: animated text / number / card scenes that break up the footage rhythm
@@ -126,7 +126,7 @@ specs/           your specs only (created by npm run new)
 examples/        _template.json + example-9x16.json (reference, do not edit)
 my-video/        Remotion engine + scripts/pipeline.mjs (don't edit for normal use)
 tools/pexels/    Pexels search + download (no API key)
-tools/tts/       snipsound TTS driver
+tools/tts/       kokoro/ (English voices in Node) + snipsound/ (browser driver, other languages)
 ```
 
 ## Licenses

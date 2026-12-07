@@ -36,3 +36,4 @@ specs/scenes/
 tools/bin/
 my-video/public/clips/
 my-video/public/ai/
+tools/tts/kokoro/.cache/
