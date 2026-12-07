@@ -27,6 +27,7 @@ commands and instead of editing the JSON file - same steps, safer:
 | 5b. look before render (required when the user chose "visual") | `video_preview_scenes` - every scene as a picture (real footage + design + captions, no voice); fix what looks wrong, preview those scenes again. `video_make_video` refuses scenes nobody looked at since they changed |
 | 6. render | `video_make_video` -> tell the user its line and STOP |
 | user wants it redone while rendering | make the changes, then `video_make_video` with `restart: true` (stops the old render, starts the new one) · just stop it: `video_stop_render` |
+| long tools run as background jobs | a tool that takes more than ~20 s answers `JOB J3 STARTED` and keeps running: keep talking to the user, then `video_job` (job id) for the result - never guess it. `video_jobs` lists them, `video_cancel_job` stops one. Its spec is locked while `video_find_media` runs |
 | when asked | `video_status` (progress or VIDEO LINK) · `video_brand_kit` (product videos) · `video_look_at_scene` (only if you can see images) |
 
 Without those tools, use the `npm run` commands below.
@@ -158,6 +159,7 @@ What keeps the engine working (please keep these):
    Only stop it (no new render): `npm run stop`.
 7. Only if you can see images, and only after the user says the video is done: `npm run preview -- <slug>`.
 8. When the user asks for the video: run `npm run status` once and paste its `VIDEO LINK:` line exactly as printed.
+9. The user wants a thumbnail (and/or a title + description)? Read `skills/thumbnail-skill.md` first and follow it.
 
 ## When the user asks "how long?", "progress?", "status?", "sup?"
 

@@ -12,6 +12,7 @@ import { resolvePhoto } from "./lib/picks.mjs";
 import { resolveClip } from "./lib/webvideo.mjs";
 import { checkVision, markSeen, newVisionTest, unseenScenes } from "./lib/vision.mjs";
 import { downloadImage } from "../tools/images/images.js";
+import { notify } from "./lib/notify.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SPECS = path.join(ROOT, "specs");
@@ -54,8 +55,13 @@ function runScript(rel, args, { timeoutMs = 15 * 60 * 1000 } = {}) {
     });
     ctx?.children.add(child);
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    // background jobs keep a live tail of what the script prints, so video_job can show progress
+    const onData = (d) => {
+      out += d;
+      if (ctx?.job) ctx.job.tail = (ctx.job.tail + d).slice(-6000);
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
     const timer = setTimeout(() => {
       out += "\n(stopped: took too long)";
       killTree(child);
@@ -111,7 +117,102 @@ function listSpecs() {
 }
 
 const readRaw = (file) => JSON.parse(readFileSync(path.resolve(ROOT, file), "utf8").replace(/^﻿/, ""));
-const writeRaw = (file, raw) => writeFileSync(path.resolve(ROOT, file), JSON.stringify(raw, null, 2) + "\n");
+const writeRaw = (file, raw) => {
+  // a background job (video_find_media) is writing picks into this spec: don't overwrite them
+  const busy = busyJob(file);
+  if (busy) throw new Error(`${busy.id} (${busy.title}) is still writing this spec in the background. Wait for it (video_job with job: "${busy.id}") or stop it (video_cancel_job), then do this again.`);
+  writeFileSync(path.resolve(ROOT, file), JSON.stringify(raw, null, 2) + "\n");
+};
+
+// ------------------------------------------------------------------ background jobs
+// Long tools (find media, preview, cut, transcribe...) run as jobs: the call waits a short while, and if the
+// job isn't done by then it answers "JOB J3 STARTED" so the model is free to talk to the user meanwhile.
+// video_job / video_jobs / video_cancel_job read progress, collect the result, or stop it.
+const JOB_WAIT_MS = Number(process.env.VIDEO_JOB_WAIT_MS || 20000);
+const BACKGROUND = {
+  find_media: { lock: true }, // writes picks into the spec
+  preview_scenes: {},
+  check: {},
+  transcribe: {},
+  cut_clip: {},
+  watch: {},
+  ai_image: {},
+  brand_kit: {},
+  search_web_videos: {},
+};
+const jobs = new Map(); // "J3" -> job
+let jobSeq = 0;
+const elapsed = (ms) => (ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`);
+const lastLine = (job) =>
+  (job.tail || "")
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .split(/\r?\n|\r/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .pop()
+    ?.slice(0, 160) || "starting...";
+
+function busyJob(file) {
+  const f = path.resolve(ROOT, String(file));
+  const mine = callContext.getStore()?.job;
+  for (const j of jobs.values()) if (j.state === "running" && j.lock === f && j !== mine) return j;
+  return null;
+}
+
+function startJob(tool, args, title) {
+  const job = { id: `J${++jobSeq}`, tool: tool.name, title, args, started: Date.now(), ended: 0, state: "running", tail: "", result: null, read: false, lock: null, waiting: false };
+  if (BACKGROUND[tool.name]?.lock && args.spec) {
+    try {
+      job.lock = path.resolve(ROOT, specFile(args.spec));
+    } catch {
+      /* bad spec: the tool says why */
+    }
+  }
+  const ctx = { cancelled: false, children: new Set(), job };
+  job.ctx = ctx;
+  job.done = callContext
+    .run(ctx, () => tool.run(args))
+    .then(
+      (out) => {
+        job.state = ctx.cancelled ? "cancelled" : "done";
+        job.result = out;
+      },
+      (e) => {
+        job.state = ctx.cancelled ? "cancelled" : "failed";
+        job.result = `ERROR: ${e.message}`;
+      },
+    )
+    .finally(() => {
+      job.ended = Date.now();
+      // finished while the model was busy with something else: tell the user (the model only learns it when asked)
+      if (!job.waiting && job.state !== "cancelled") notify(`Video tool: ${job.title} ${job.state === "done" ? "finished" : "failed"}`, `Job ${job.id} - ask the agent for the result.`);
+    });
+  jobs.set(job.id, job);
+  return job;
+}
+
+function cancelJob(job) {
+  job.ctx.cancelled = true;
+  for (const ch of job.ctx.children) killTree(ch);
+}
+
+/** The finished job's result as MCP content, with a one-line header. Marks it read. */
+function jobResult(job) {
+  job.read = true;
+  const head = `JOB ${job.id} (${job.title}) ${job.state.toUpperCase()} after ${elapsed(job.ended - job.started)}:`;
+  const out = job.result;
+  if (Array.isArray(out)) return [{ type: "text", text: head }, ...out];
+  return [{ type: "text", text: `${head}\n${String(out || "(no output)")}` }];
+}
+
+function jobRunning(job) {
+  const lines = (job.tail || "").replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n|\r/).map((l) => l.trimEnd()).filter((l) => l.trim());
+  return [
+    `JOB ${job.id} (${job.title}) STILL RUNNING - ${elapsed(Date.now() - job.started)} so far.`,
+    lines.length ? `Latest output:\n${lines.slice(-12).join("\n")}` : "(no output yet)",
+    `Don't guess its result. Tell the user it is still running; you can keep talking and doing other steps that don't need it. Get the result later with video_job (job: "${job.id}").`,
+  ].join("\n");
+}
 
 /** Find a scene by id ("51-stock") or position (51 or "#51"). Returns its index. */
 function sceneIndex(raw, scene) {
@@ -564,7 +665,7 @@ const TOOLS = [
   {
     name: "find_media",
     description:
-      "Step 3 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Runs until all scenes are done - just wait for it. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks.",
+      "Step 3 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Takes a few minutes: it answers JOB Jn STARTED and keeps running in the background - get the report with video_job when it is done. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks.",
     inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
     run: async ({ spec }) => {
       const file = specFile(spec);
@@ -592,6 +693,8 @@ const TOOLS = [
     run: async ({ spec, restart }) => {
       // the user chose a visual review: every scene must have been looked at since it last changed
       const file = specFile(spec);
+      const busy = busyJob(file);
+      if (busy) return `NOT STARTED - ${busy.id} (${busy.title}) is still working on this spec in the background (${lastLine(busy)}). Get its result with video_job (job: "${busy.id}") and handle its CHECK lines first, then make.`;
       const raw = readRaw(file);
       if (raw.review === "visual") {
         const left = unseenScenes(raw.slug || path.basename(file, ".json"), raw.scenes);
@@ -604,6 +707,58 @@ const TOOLS = [
         }
       }
       return toToolHints((await runScript("my-video/scripts/pipeline.mjs", restart ? [file, "--restart"] : [file], { timeoutMs: 5 * 60 * 1000 })).out.split("\n").slice(-14).join("\n"));
+    },
+  },
+  {
+    name: "job",
+    description:
+      'Result or progress of a background job. Long tools (find media, preview, cut, transcribe, watch, AI image, check...) answer "JOB J3 STARTED" when they take more than a few seconds and keep running while you talk to the user. Call this with the job id to get the result once it is done (or its latest output while it runs). Never guess a job\'s result.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        job: str('the job id, e.g. "J3" (optional: without it, the most recent job)'),
+        wait: { type: "number", description: "optional: wait up to this many seconds (max 90) for it to finish. 0 = answer at once (default). Only wait when the user is waiting for this result." },
+      },
+    },
+    run: async ({ job, wait = 0 }) => {
+      const j = job ? jobs.get(String(job).trim().toUpperCase().replace(/^(\d)/, "J$1")) : [...jobs.values()].pop();
+      if (!j) return `no such job${job ? ` "${job}"` : ""}. Jobs: ${[...jobs.keys()].join(", ") || "none"} (video_jobs lists them).`;
+      if (j.state === "running" && wait > 0) {
+        j.waiting = true;
+        await Promise.race([j.done, new Promise((r) => setTimeout(r, Math.min(90, Number(wait)) * 1000))]);
+        j.waiting = false;
+      }
+      return j.state === "running" ? jobRunning(j) : jobResult(j);
+    },
+  },
+  {
+    name: "jobs",
+    description: "Lists the background jobs: running ones with their latest output, finished ones whose result you haven't read yet. Use when the user asks what is running, or before a step that needs a job's result.",
+    inputSchema: { type: "object", properties: { all: { type: "boolean", description: "true = also list jobs whose result was already read" } } },
+    run: async ({ all } = {}) => {
+      const list = [...jobs.values()].filter((j) => all || j.state === "running" || !j.read);
+      if (!list.length) return "No background jobs running or waiting to be read.";
+      return list
+        .map((j) => {
+          const spec = j.args?.spec ? ` [${j.args.spec}]` : "";
+          if (j.state === "running") return `${j.id} ${j.title}${spec}: RUNNING ${elapsed(Date.now() - j.started)} - ${lastLine(j)}`;
+          return `${j.id} ${j.title}${spec}: ${j.state.toUpperCase()} after ${elapsed(j.ended - j.started)}${j.read ? "" : ` - result not read yet: video_job (job: "${j.id}")`}`;
+        })
+        .join("\n");
+    },
+  },
+  {
+    name: "cancel_job",
+    description: "Stops a running background job (only when the user asks, or it is clearly stuck). The render is not a job: stop it with video_stop_render.",
+    inputSchema: { type: "object", properties: { job: str('the job id, e.g. "J3"') }, required: ["job"] },
+    run: async ({ job }) => {
+      const j = jobs.get(String(job).trim().toUpperCase().replace(/^(\d)/, "J$1"));
+      if (!j) return `no such job "${job}". Jobs: ${[...jobs.keys()].join(", ") || "none"}`;
+      if (j.state !== "running") return `${j.id} already ${j.state}.`;
+      cancelJob(j);
+      j.read = true; // nothing to collect from a stopped job
+      await Promise.race([j.done, new Promise((r) => setTimeout(r, 5000))]);
+      return `${j.id} (${j.title}) stopped.`;
     },
   },
   {
@@ -668,6 +823,9 @@ const LABELS = {
   stop_render: ["Stop render", { readOnlyHint: false, destructiveHint: true }],
   brand_kit: ["Grab brand kit", { readOnlyHint: false, openWorldHint: true }],
   look_at_scene: ["Look at scene", { readOnlyHint: true }],
+  job: ["Background job result", { readOnlyHint: true }],
+  jobs: ["List background jobs", { readOnlyHint: true }],
+  cancel_job: ["Stop background job", { readOnlyHint: false, destructiveHint: true }],
 };
 
 const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH video_vision_test (read the code in its tiny picture; can't see it? that's fine, say "none"). If you can see: ask the user in your question round whether you should look at every scene before rendering ("visual": slower, more tokens, more accurate) or not ("blind") - the user decides.
@@ -678,6 +836,7 @@ Video tools for this repo (also read AGENTS.md). Order: video_new_video -> fill 
 Generic visuals: Pexels (video_search_videos, set "stockId"). Real footage of a real moment (news, a person speaking, a launch, a trailer): video_search_web_videos -> video_transcribe (find the moment) -> video_cut_clip -> set "clip". A specific person/game/product/place/event: video_search_photos, set "type":"photo" + "photoUrl". A video ABOUT a named thing (a game, person, product...) must show it: pass "subject" to video_new_video, and use real photos for every scene that names something specific.
 THE USER'S OWN MATERIAL COMES FIRST: they gave a video link -> its moments ARE the footage: transcribe it, cut clips (video_cut_clip) and set "clip" on the footage scenes instead of Pexels. They gave files, a design .md, brand docs or facts -> read them and follow them exactly.
 Use your own judgment and all your tools (web search, fetch, shell, reading files). The order above and the template from video_new_video are defaults - bend them to what the user asked. Find out what you need (the time, a fact) instead of guessing.
+BACKGROUND JOBS: long tools (find media, preview, cut, transcribe, watch, AI image, check, web search) answer "JOB J3 STARTED" when they take more than ~20 s and keep running while you talk to the user. Say it is running, keep talking or do steps that don't need it, and get the result with video_job (job id) when the user asks or before a step that needs it. NEVER guess a job's result (no made-up clip codes or picks). video_jobs lists them; video_cancel_job stops one. The render (video_make_video) already runs in the background on its own.
 Scene types: ${TYPES.join(", ")}. Blocks: ${BLOCKS.join(", ")}. Keep the engine intact: don't edit my-video/, tools/, cli/; your files are specs/.`;
 
 // ------------------------------------------------------------------ JSON-RPC over stdio
@@ -707,6 +866,7 @@ async function handle(msg) {
   if (method === "tools/call") {
     const tool = TOOLS.find((t) => t.name === params?.name);
     if (!tool) return reply(id, { content: [{ type: "text", text: `unknown tool ${params?.name}` }], isError: true });
+    if (BACKGROUND[tool.name]) return runAsJob(id, tool, params);
     const ctx = { cancelled: false, children: new Set() };
     calls.set(id, ctx);
     try {
@@ -724,6 +884,52 @@ async function handle(msg) {
   if (method === "notifications/cancelled") return cancelCall(params?.requestId);
   if (id !== undefined && id !== null) return replyError(id, -32601, `method not found: ${method}`);
   // notifications (initialized, cancelled...) need no answer
+}
+
+/** A long tool: start it as a job, wait a short while, then answer with the result or "JOB Jn STARTED". */
+async function runAsJob(id, tool, params) {
+  const args = params?.arguments || {};
+  const job = startJob(tool, args, (LABELS[tool.name] || [tool.name])[0]);
+  job.waiting = true;
+  // stopping this call while it waits stops the job too
+  const stopper = { cancelled: false, children: new Set(), job };
+  calls.set(id, stopper);
+  // MCP progress: clients that sent a progressToken show the latest line while the call waits
+  const token = params?._meta?.progressToken;
+  let n = 0;
+  const ticker =
+    token !== undefined &&
+    setInterval(() => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++n, message: `${job.id} ${elapsed(Date.now() - job.started)}: ${lastLine(job)}` } }), 2000);
+  let cancelWatch;
+  const cancelled = new Promise((r) => (cancelWatch = setInterval(() => stopper.cancelled && r(), 200)));
+  try {
+    await Promise.race([job.done, new Promise((r) => setTimeout(r, JOB_WAIT_MS)), cancelled]);
+  } finally {
+    if (ticker) clearInterval(ticker);
+    clearInterval(cancelWatch);
+    calls.delete(id);
+    job.waiting = false;
+  }
+  if (stopper.cancelled) {
+    cancelJob(job);
+    return; // the client stopped this call: no answer expected
+  }
+  if (job.state !== "running") {
+    const content = jobResult(job);
+    return reply(id, { content, ...(job.state === "failed" ? { isError: true } : {}) });
+  }
+  return reply(id, {
+    content: [
+      {
+        type: "text",
+        text: [
+          `JOB ${job.id} STARTED: ${job.title} is still running in the background (${elapsed(Date.now() - job.started)} so far). Latest: ${lastLine(job)}`,
+          `You are free: tell the user it is running and keep talking or do steps that don't need its result. The user gets a desktop notification when it finishes.`,
+          `Get the result with video_job (job: "${job.id}") - when the user asks, or before a step that needs it. Never guess the result. video_jobs lists all jobs.`,
+        ].join("\n"),
+      },
+    ],
+  });
 }
 
 let buf = "";
@@ -747,6 +953,7 @@ process.stdin.on("data", (chunk) => {
 // client gone (opencode closed or restarted): stop everything we started
 const stopAll = () => {
   for (const id of calls.keys()) cancelCall(id);
+  for (const j of jobs.values()) if (j.state === "running") cancelJob(j);
   setTimeout(() => process.exit(0), 300);
 };
 process.stdin.on("end", stopAll);
