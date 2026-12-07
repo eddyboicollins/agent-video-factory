@@ -459,7 +459,9 @@ function driverSource({ text, voice, format, speed, timeoutMs }) {
       } catch (e) { clearTimeout(timer); reject(e); }
     });
     let file = null;
-    for (let k = 0; k < LIMIT * 2 && !file; k++) {
+    // the file normally comes within a second of "ready"; 15 s covers a slow page. A sentence that never
+    // produces one would otherwise wait the whole line timeout (minutes) for nothing.
+    for (let k = 0; k < Math.min(LIMIT * 2, 30) && !file; k++) {
       file = await produce();
       if (!file) { note('blob not ready yet, waiting'); await sleep(500); }
     }
