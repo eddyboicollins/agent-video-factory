@@ -700,6 +700,61 @@ if (todo.length) {
     });
     if (todo.every((s) => haveTake(s))) break;
   }
+  // Some exact sentences make snipsound's export fail every time ("no blob produced"), while each half works.
+  // Last resort before failing: record a stubborn line in two halves and join them (same words, same captions).
+  const stubborn = todo.filter((s) => !haveTake(s));
+  if (stubborn.length && ffmpeg) {
+    console.log(`recording ${stubborn.length} stubborn line(s) in two halves and joining them...`);
+    const halves = (text) => {
+      const words = text.split(/\s+/);
+      if (words.length < 4) return null;
+      const mid = text.length / 2;
+      // a comma near the middle, else the word boundary nearest the middle
+      const commas = [...text.matchAll(/,\s/g)].map((m) => m.index + 1).filter((i) => i > 8 && i < text.length - 8);
+      let cut = commas.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+      if (!cut) {
+        const spaces = [...text.matchAll(/\s/g)].map((m) => m.index);
+        cut = spaces.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+      }
+      const a = text.slice(0, cut).trim();
+      const b = text.slice(cut).trim();
+      return a && b ? [a, b] : null;
+    };
+    const partWav = (s, k) => path.join(voDir, `${s.id}.part${k}.wav`);
+    const splitJobs = [];
+    for (const s of stubborn) {
+      const h = halves(s.say);
+      if (!h) continue;
+      h.forEach((text, k) => splitJobs.push({ text, out: partWav(s, k), voice: spec.voice, speed: spec.speed, lang: spec.lang }));
+    }
+    if (splitJobs.length) {
+      const jobsFile = path.join(ROOT, ".tmp", `tts-${slug}-split.json`);
+      await writeFile(jobsFile, JSON.stringify(splitJobs));
+      await run(process.execPath, [TTS, "batch", jobsFile, "--browser", browser, "--timeout", "240"], {
+        cwd: path.dirname(TTS),
+        allowFail: true,
+        onLine: (l) => l.trim() && console.log(`  half ${l.replace(/ -> .*$/, "")}`),
+      });
+      const EDGE =
+        "silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06,areverse,silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06,areverse";
+      for (const s of stubborn) {
+        if (!exists(partWav(s, 0)) || !exists(partWav(s, 1))) continue;
+        // trim each half's edges, a short natural pause between them, then one take
+        const r = await run(
+          ffmpeg,
+          ["-y", "-v", "error", "-i", partWav(s, 0), "-i", partWav(s, 1), "-filter_complex", `[0:a]${EDGE}[a];[1:a]${EDGE},adelay=140|140[b];[a][b]concat=n=2:v=0:a=1[out]`, "-map", "[out]", rawWav(s)],
+          { capture: true, allowFail: true },
+        );
+        await rm(partWav(s, 0), { force: true });
+        await rm(partWav(s, 1), { force: true });
+        if (r.code === 0 && exists(rawWav(s))) {
+          takes[s.id] = lineKey(s);
+          writeFileSync(takesPath, JSON.stringify(takes, null, 1));
+          console.log(`  ${s.id}: recorded in two halves - ok`);
+        }
+      }
+    }
+  }
   releaseTts(); // the next video may record now
   const missing = todo.filter((s) => !haveTake(s));
   if (missing.length) {
