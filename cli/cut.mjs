@@ -61,7 +61,17 @@ try {
   const out = path.join(CLIPS_DIR, file);
   mkdirSync(CLIPS_DIR, { recursive: true });
 
-  const j = JSON.parse(await ytdlp(["-J", "-f", "bv*[height<=1080][ext=mp4]/bv*[height<=1080]/b[height<=1080]/b", v.url]));
+  // Prefer a direct (https) H.264 stream: ffmpeg can jump straight to the moment and decodes it fast.
+  // (YouTube lists HLS and AV1 first; those mean a slow path.)
+  const FORMAT = [
+    "bv*[height<=1080][protocol=https][vcodec^=avc1]",
+    "bv*[height<=1080][protocol=https][ext=mp4]",
+    "bv*[height<=1080][protocol=https]",
+    "b[height<=1080][protocol=https]",
+    "bv*[height<=1080]",
+    "b",
+  ].join("/");
+  const j = JSON.parse(await ytdlp(["-J", "-f", FORMAT, v.url]));
   if (j.duration && from >= j.duration) fail(`the video is only ${clock(j.duration)} long`);
   const fmt = j.requested_formats?.[0] || j;
   const w = fmt.width || j.width;
@@ -76,14 +86,14 @@ try {
     const r = await run(ffmpegPath(), ["-v", "error", "-y", ...(headers ? ["-headers", headers] : []), "-ss", String(from), "-t", String(to - from), "-i", fmt.url, "-vf", vf, ...encode, out], { capture: true, allowFail: true });
     ok = r.code === 0 && existsSync(out) && statSync(out).size > 10000;
   }
-  // 2) fallback: download the video, then cut it here
+  // 2) fallback: let yt-dlp fetch only that moment (never the whole video), then encode it here
   if (!ok) {
-    if (j.duration && j.duration > 1200) fail("could not cut this video straight from the web, and it is too long (20+ min) to download whole. Try another video.");
     const tmp = path.join(ENGINE, ".tmp", `dl-${code}`);
-    await ytdlp(["-f", "bv*[height<=1080]/b[height<=1080]/b", "-o", `${tmp}.%(ext)s`, "--force-overwrites", v.url]);
+    for (const e of ["mp4", "webm", "mkv", "mov"]) rmSync(`${tmp}.${e}`, { force: true });
+    await ytdlp(["-f", FORMAT, "--download-sections", `*${from}-${to}`, "--ffmpeg-location", ffmpegPath(), "-o", `${tmp}.%(ext)s`, "--force-overwrites", v.url]);
     const got = ["mp4", "webm", "mkv", "mov"].map((e) => `${tmp}.${e}`).find((p) => existsSync(p));
     if (!got) fail("download failed");
-    const r = await run(ffmpegPath(), ["-v", "error", "-y", "-ss", String(from), "-t", String(to - from), "-i", got, "-vf", vf, ...encode, out], { capture: true, allowFail: true });
+    const r = await run(ffmpegPath(), ["-v", "error", "-y", "-i", got, "-t", String(to - from), "-vf", vf, ...encode, out], { capture: true, allowFail: true });
     rmSync(got, { force: true });
     if (r.code !== 0) fail((r.err || "ffmpeg failed").trim().split("\n").pop());
   }
