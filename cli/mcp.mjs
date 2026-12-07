@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { DESIGN, LOOKS, BLOCKS, TYPES, resolveSpecPath, validateSpec } from "./lib/spec.mjs";
 import { resolvePhoto } from "./lib/picks.mjs";
 import { resolveClip } from "./lib/webvideo.mjs";
+import { checkVision, markSeen, newVisionTest, unseenScenes } from "./lib/vision.mjs";
 import { downloadImage } from "../tools/images/images.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -153,6 +154,20 @@ const sceneArg = str('scene id like "07-stock", or its position like "7"');
 
 const TOOLS = [
   {
+    name: "vision_test",
+    description:
+      "FIRST call of every new video, before anything else: shows you a tiny picture with a 4-character code. Read the code and pass it as \"vision\" to video_new_video. No picture reached you, or you can't read it? Pass \"none\" - that's fine, the video is made without looking at pictures.",
+    // never an empty "properties": some clients drop it and strict servers then reject every request
+    inputSchema: { type: "object", properties: { note: str("optional, anything") } },
+    run: async () => {
+      const t = newVisionTest();
+      return [
+        { type: "text", text: 'VISION TEST: read the 4 characters in this picture and pass them as "vision" to video_new_video. If no picture reached you, pass "none".' },
+        { type: "image", data: t.png.toString("base64"), mimeType: "image/png" },
+      ];
+    },
+  },
+  {
     name: "new_video",
     description:
       "Step 1 - but ONLY after you asked the user with your question tool (the one that shows clickable options). Creates the video spec with the right number of scenes for the length. Pass the user's answers as \"asked\". Then fill every WRITE value with video_update_scene.",
@@ -171,10 +186,30 @@ const TOOLS = [
         asked: str(
           'REQUIRED: what you asked the user with your question tool (clickable options) and what they picked, e.g. "angle: funny roast | length: 60s | platform: tiktok | voice: male | footage: clips from their link". Ask BEFORE calling this, in every new video, even if the request looks complete (then offer your plan as options to confirm).',
         ),
+        vision: str('REQUIRED: the 4 characters you read in the picture from video_vision_test (e.g. "K3XA"), or "none" if no picture reached you'),
+        review: str(
+          'Only if you read the vision code: what the USER chose in your question - "visual" (you look at every scene as a picture before rendering: slower, more tokens, more accurate) or "blind" (no looking: faster, cheaper).',
+          { enum: ["visual", "blind"] },
+        ),
       },
-      required: ["topic", "platform", "length", "facts", "asked"],
+      required: ["topic", "platform", "length", "facts", "asked", "vision"],
     },
-    run: async ({ topic, platform, length, subject, facts, asked }) => {
+    run: async ({ topic, platform, length, subject, facts, asked, vision, review }) => {
+      // can this agent see? proven by reading a code from a picture, never assumed
+      const sight = checkVision(vision);
+      if (sight === "untested") {
+        return "NOT CREATED - first call video_vision_test (it shows you a tiny picture with a code), then pass what you read as \"vision\" (or \"none\" if no picture reached you).";
+      }
+      if (sight === "seen" && review !== "visual" && review !== "blind") {
+        return [
+          "NOT CREATED - you CAN see images, so the user decides how careful this video is.",
+          "Add one question to your question tool round (clickable options), e.g.:",
+          '"Should I look at every scene as a picture before rendering? It takes longer and uses more tokens, but catches wrong footage and bad text."',
+          '  - "Yes, look at every scene (recommended)"  - "No, go blind (faster, cheaper)"',
+          'Then call video_new_video again with "review": "visual" or "blind" (what the user picked).',
+        ].join("\n");
+      }
+      const reviewMode = sight === "seen" ? review : "blind";
       // every new video starts with the user's choices: refuse until they were asked
       const a = String(asked || "").trim();
       if (a.length < 20 || /^(none|n\/?a|no|skip|not asked|nothing|-|\.+)$/i.test(a) || /\b(didn'?t|did not|not) ask/i.test(a)) {
@@ -200,12 +235,18 @@ const TOOLS = [
         try {
           const raw = readRaw(made);
           raw.brief = a;
+          raw.vision = sight === "seen";
+          raw.review = reviewMode;
           writeRaw(made, raw);
         } catch {
           /* the brief is a convenience */
         }
       }
-      return toToolHints(r.out + "\nUSER'S CHOICES (follow them in every scene): " + a).replace(/edit (specs\/\S+): replace EVERY value/g, "fill $1 with video_update_scene: replace EVERY value");
+      const reviewLine =
+        reviewMode === "visual"
+          ? "\nREVIEW: visual - before video_make_video, look at every scene with video_preview_scenes (make refuses scenes nobody looked at since they changed)."
+          : "\nREVIEW: blind - no previews needed.";
+      return toToolHints(r.out + "\nUSER'S CHOICES (follow them in every scene): " + a + reviewLine).replace(/edit (specs\/\S+): replace EVERY value/g, "fill $1 with video_update_scene: replace EVERY value");
     },
   },
   {
@@ -454,7 +495,7 @@ const TOOLS = [
   {
     name: "preview_scenes",
     description:
-      "ONLY IF YOU CAN SEE IMAGES (vision). Before video_make_video: renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final) and returns contact sheets you can look at. Judge every picture: right footage for the sentence? text readable, not cut off, not covered? Fix scenes, preview them again with \"scenes\", then make. Also gives the user links to the pictures. First run takes 1-2 min. Without vision: skip this tool.",
+      "REQUIRED before video_make_video when the user chose review \"visual\" (you passed the vision test); optional otherwise. Before video_make_video: renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final) and returns contact sheets you can look at. Judge every picture: right footage for the sentence? text readable, not cut off, not covered? Fix scenes, preview them again with \"scenes\", then make. Also gives the user links to the pictures. First run takes 1-2 min.",
     inputSchema: {
       type: "object",
       properties: { spec: specArg, scenes: str('optional: only these scenes, e.g. "3,7,12" or "07-stock,09-text" (default: all)') },
@@ -464,6 +505,15 @@ const TOOLS = [
       const args = [specFile(spec), "--preview"];
       if (scenes) args.push("--scenes", String(scenes).replace(/\s+/g, ""));
       const r = await runScript("my-video/scripts/pipeline.mjs", args, { timeoutMs: 20 * 60 * 1000 });
+      // remember which scenes were looked at (in their current state) - a "visual" video renders only those
+      try {
+        const file = specFile(spec);
+        const raw = readRaw(file);
+        const shown = new Set([...r.out.matchAll(/^#\d+ (\S+) \| (?!PREVIEW FAILED)/gm)].map((m) => m[1]));
+        markSeen(raw.slug || path.basename(file, ".json"), raw.scenes.filter((s) => shown.has(s.id)));
+      } catch {
+        /* bookkeeping only */
+      }
       const start = r.out.indexOf("PREVIEW READY");
       const text = start >= 0 ? r.out.slice(start) : r.out.split("\n").slice(-25).join("\n");
       const sheets = [...text.matchAll(/^SHEET \d+: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
@@ -504,8 +554,22 @@ const TOOLS = [
       properties: { spec: specArg, restart: { type: "boolean", description: "true = stop the render already running for this video and start again with the current spec. Only when the user wants it redone." } },
       required: ["spec"],
     },
-    run: async ({ spec, restart }) =>
-      toToolHints((await runScript("my-video/scripts/pipeline.mjs", restart ? [specFile(spec), "--restart"] : [specFile(spec)], { timeoutMs: 5 * 60 * 1000 })).out.split("\n").slice(-14).join("\n")),
+    run: async ({ spec, restart }) => {
+      // the user chose a visual review: every scene must have been looked at since it last changed
+      const file = specFile(spec);
+      const raw = readRaw(file);
+      if (raw.review === "visual") {
+        const left = unseenScenes(raw.slug || path.basename(file, ".json"), raw.scenes);
+        if (left.length) {
+          return [
+            `NOT STARTED - the user chose to have every scene looked at before rendering, and ${left.length} scene(s) were not previewed since they last changed:`,
+            left.slice(0, 40).join(", ") + (left.length > 40 ? ", ..." : ""),
+            `Call video_preview_scenes with scenes: "${left.slice(0, 40).join(",")}", look at the pictures, fix what is wrong, then make again.`,
+          ].join("\n");
+        }
+      }
+      return toToolHints((await runScript("my-video/scripts/pipeline.mjs", restart ? [file, "--restart"] : [file], { timeoutMs: 5 * 60 * 1000 })).out.split("\n").slice(-14).join("\n"));
+    },
   },
   {
     name: "stop_render",
@@ -564,12 +628,14 @@ const LABELS = {
   cut_clip: ["Cut clip", { readOnlyHint: false, openWorldHint: true }],
   ai_image: ["Make AI image", { readOnlyHint: false, openWorldHint: true }],
   preview_scenes: ["Preview scenes as pictures", { readOnlyHint: true, openWorldHint: true }],
+  vision_test: ["Vision test", { readOnlyHint: true }],
   stop_render: ["Stop render", { readOnlyHint: false, destructiveHint: true }],
   brand_kit: ["Grab brand kit", { readOnlyHint: false, openWorldHint: true }],
   look_at_scene: ["Look at scene", { readOnlyHint: true }],
 };
 
-const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, footage, tone. Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
+const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH video_vision_test (read the code in its tiny picture; can't see it? that's fine, say "none"). If you can see: ask the user in your question round whether you should look at every scene before rendering ("visual": slower, more tokens, more accurate) or not ("blind") - the user decides.
+THEN A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, footage, tone. Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
 THE USER COMES FIRST: if the user says wait, stop, hold on, no, or asks a question, stop working at once - call no more tools - answer them and wait for their go.
 Facts first: for news, recent events, numbers, people or products, use your web search tool BEFORE writing, and pass what you found as "facts" to video_new_video. Never invent facts.
 Video tools for this repo (also read AGENTS.md). Order: video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK -> video_find_media, then fix CHECK lines -> video_make_video -> tell the user and STOP.

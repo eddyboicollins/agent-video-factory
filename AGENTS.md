@@ -4,7 +4,8 @@ You make narrated videos: **snipsound voiceover + real footage (Pexels videos, r
 Everything is already set up by `npm install`.
 
 **How this works:** you are the director. Every command prints plain text: search results with titles, tags,
-sizes, lengths and licences. You read them, think, and decide. You never need to see images - the text is enough.
+sizes, lengths and licences. You read them, think, and decide. Any model can make a good video from the text alone.
+If you CAN see images (the vision test proves it), you can also look at every scene before it is rendered - the user decides.
 Nothing is rendered until you have checked every scene's media (`npm run assets`).
 
 **Do you have tools named `video_...`?** (opencode in this repo gives them to you.) Then use them instead of shell
@@ -12,8 +13,9 @@ commands and instead of editing the JSON file - same steps, safer:
 
 | step | tool |
 |---|---|
-| 0. ask the user | your question tool (clickable options) - ALWAYS, before step 1 (see Steps 0) |
-| 1. create the spec | `video_new_video` (topic, platform, length, **subject** if it's about a named thing, **asked** = the user's picks) |
+| 0a. vision test | `video_vision_test` - FIRST call of every new video: read the code in its tiny picture (or "none") |
+| 0b. ask the user | your question tool (clickable options) - ALWAYS, before step 1 (see Steps 0). Passed the vision test? Also ask: look at every scene before rendering, or blind? |
+| 1. create the spec | `video_new_video` (topic, platform, length, **subject** if it's about a named thing, **asked** = the user's picks, **vision** = the code you read, **review** = visual/blind if you can see) |
 | 2. write every scene | `video_update_scene` (one scene per call: `set` the fields), `video_list_scenes` to see them all, `video_add_scene` / `video_remove_scene` |
 | look & design | `video_update_video` (look, accent, design, title) |
 | 3. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
@@ -21,7 +23,7 @@ commands and instead of editing the JSON file - same steps, safer:
 | AI image (only for things that don't exist for real) | `video_ai_image` (prompt -> CODE like `A7K2Q`, ~15-45 s) -> `video_update_scene` with `{"ai": "A7K2Q"}` |
 | 4. check | `video_check` until SPEC OK |
 | 5. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
-| 5b. look before render (only if you can see images) | `video_preview_scenes` - every scene as a picture (real footage + design + captions, no voice); fix what looks wrong, preview those scenes again |
+| 5b. look before render (required when the user chose "visual") | `video_preview_scenes` - every scene as a picture (real footage + design + captions, no voice); fix what looks wrong, preview those scenes again. `video_make_video` refuses scenes nobody looked at since they changed |
 | 6. render | `video_make_video` -> tell the user its line and STOP |
 | user wants it redone while rendering | make the changes, then `video_make_video` with `restart: true` (stops the old render, starts the new one) · just stop it: `video_stop_render` |
 | when asked | `video_status` (progress or VIDEO LINK) · `video_brand_kit` (product videos) · `video_look_at_scene` (only if you can see images) |
@@ -50,7 +52,11 @@ What keeps the engine working (please keep these):
 
 ## Steps
 
-0. **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
+0. **Vision test first** (`video_vision_test`): it shows a tiny picture with a 4-character code. Read it and pass it as `vision` to
+   `video_new_video`; no picture or can't read it -> `"none"` (fine: the video is made from text alone, nothing slows down).
+   If you CAN see, add one question to your round: *"Should I look at every scene as a picture before rendering? Slower and more
+   tokens, but catches wrong footage and bad text."* -> pass the user's pick as `review`: `"visual"` or `"blind"`.
+   **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
    clickable options; in opencode it is `question`). One round, 2-4 short questions, each with 2-4 options and your
    recommended pick first. Ask what changes the video: the angle/hook (2-3 concrete angles for THIS topic), length and
    platform, footage (clips from their link / Pexels / real photos / design screens), tone (serious, hype, funny,
@@ -130,11 +136,11 @@ What keeps the engine working (please keep these):
    It ends with `ASSETS NOT DONE ... run the same command again` -> run it again (fix CHECKs from this batch first if you want).
    It ends with `ASSETS DONE` -> go to step 6. A `CHECK` you judged fine can stay.
    To search one scene again: change its words and delete its `stockId`/`photoUrl`, then run assets.
-5b. **Look before you render - only if you can see images.** `npm run preview-scenes -- specs/<slug>.json` (tool: `video_preview_scenes`)
+5b. **Look before you render - required when the user chose `visual`.** `npm run preview-scenes -- specs/<slug>.json` (tool: `video_preview_scenes`)
    renders every scene as a still picture with its real media, design and captions, and contact sheets of 12 scenes
    (timing estimated, no voice, nothing final). Check each: right footage for the sentence? text readable, not cut off,
    not covered by captions? Fix, then preview just those scenes again (`--scenes 3,7`). Tell the user the SHEET links so
-   they can look too. Can't see images? Skip this step.
+   they can look too. `video_make_video` refuses to start while a scene hasn't been looked at since it changed. Blind? Skip this step.
 6. **Make the video:**
    ```
    npm run make -- specs/<slug>.json
