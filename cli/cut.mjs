@@ -119,7 +119,7 @@ try {
   console.log(`  clip file: ${fileUrl(out)}`);
   if (existsSync(thumb)) console.log(`  THUMB: ${fileUrl(thumb)}`);
   console.log(`\nUse it: set "clip": "${code}" on a stock scene (or an html/block scene to show it behind the design).`);
-  console.log(`  The scene's sentence should take about ${Math.max(1, Math.round(dur))} s or less to say - the clip holds its last frame after that.`);
+  console.log(`  The scene's sentence should take about ${Math.max(1, Math.round(dur))} s to say - if it is longer, the clip plays slower to fill it (down to half speed).`);
 } catch (e) {
   fail(e.message);
 }
