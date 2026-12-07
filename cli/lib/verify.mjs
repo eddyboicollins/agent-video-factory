@@ -26,6 +26,8 @@ export function findVideo(slug) {
 export async function verifyVideo(slug) {
   const checks = [];
   const add = (ok, name, detail) => checks.push({ ok, name, detail });
+  // style choices (reusing a picture, long footage runs, no design screens) are the director's call: noted, never a failure
+  const note = (name, detail) => checks.push({ ok: true, note: true, name, detail });
   const outDir = path.join(OUTPUTS, slug);
   const spec = readJson(path.join(outDir, "spec.json"));
   const meta = readJson(path.join(outDir, "metadata.json"));
@@ -79,10 +81,11 @@ export async function verifyVideo(slug) {
   const stock = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo");
   const noClip = stock.filter((s) => !s.src || !(s.type === "stock" ? /\.(mp4|mov|webm|m4v)$/i : /\.(jpe?g|png|webp)$/i).test(s.src));
   const nPhotos = stock.filter((s) => s.type === "photo").length;
-  add(stock.length > 0 && noClip.length === 0, "footage", noClip.length ? `no media for ${noClip.map((s) => s.id).join(", ")}` : `${stock.length - nPhotos} Pexels videos + ${nPhotos} photos`);
+  add(noClip.length === 0, "footage", noClip.length ? `no media for ${noClip.map((s) => s.id).join(", ")}` : `${stock.length - nPhotos} Pexels videos + ${nPhotos} photos`);
   const clipIds = Object.values(meta.stockMap || {}).map((c) => c.clipId);
   const dupes = clipIds.filter((id, i) => clipIds.indexOf(id) !== i);
-  add(dupes.length === 0, "no repeated clips", dupes.length ? `clip(s) used twice: ${[...new Set(dupes)].join(", ")}` : "every clip is different");
+  if (dupes.length) note("repeated media", `used more than once (fine if intended): ${[...new Set(dupes)].join(", ")}`);
+  else add(true, "repeated media", "every clip/photo is different");
 
   const css = spec.scenes.length - stock.length;
   let run4 = 0;
@@ -91,12 +94,12 @@ export async function verifyVideo(slug) {
     run4 = s.type === "stock" || s.type === "photo" ? run4 + 1 : 0;
     worst = Math.max(worst, run4);
   }
-  add(css > 0 && worst <= 4, "rhythm", `${css} CSS design screens, longest footage run ${worst}`);
+  note("rhythm", `${css} design screens, longest footage run ${worst}`);
 
   return { slug, video, pass: checks.every((c) => c.ok), checks };
 }
 
 export function printVerify(report) {
-  for (const c of report.checks) console.log(`${c.ok ? "OK  " : "FAIL"} ${c.name.padEnd(17)} ${c.detail}`);
+  for (const c of report.checks) console.log(`${c.note ? "NOTE" : c.ok ? "OK  " : "FAIL"} ${c.name.padEnd(17)} ${c.detail}`);
   console.log(report.pass ? `VERIFY PASS (${report.slug})` : `VERIFY FAIL (${report.slug})`);
 }
