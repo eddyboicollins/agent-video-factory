@@ -12,7 +12,8 @@ commands and instead of editing the JSON file - same steps, safer:
 
 | step | tool |
 |---|---|
-| 1. create the spec | `video_new_video` (topic, platform, length, **subject** if it's about a named thing) |
+| 0. ask the user | your question tool (clickable options) - ALWAYS, before step 1 (see Steps 0) |
+| 1. create the spec | `video_new_video` (topic, platform, length, **subject** if it's about a named thing, **asked** = the user's picks) |
 | 2. write every scene | `video_update_scene` (one scene per call: `set` the fields), `video_list_scenes` to see them all, `video_add_scene` / `video_remove_scene` |
 | look & design | `video_update_video` (look, accent, design, title) |
 | 3. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
@@ -47,10 +48,17 @@ What keeps the engine working (please keep these):
 
 ## Steps
 
-0. **Know the subject.** Is the name unclear or could it mean several things ("rob rob" -> ROB RUN? Robbery Bob?)?
-   Ask the user in one short line before anything else. Need facts you aren't sure of (recent events, dates, numbers,
-   names, "latest", prices, releases)? Use your web search tool once or twice. Use only what you found; never invent
-   numbers. Timeless topic or the user gave the facts? Skip this.
+0. **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
+   clickable options; in opencode it is `question`). One round, 2-4 short questions, each with 2-4 options and your
+   recommended pick first. Ask what changes the video: the angle/hook (2-3 concrete angles for THIS topic), length and
+   platform, footage (clips from their link / Pexels / real photos / design screens), tone (serious, hype, funny,
+   documentary), voice language if unclear. `video_new_video` refuses to start without the answers (`asked`).
+   **When to ask - you decide:**
+   - Unclear name ("rob rob" -> ROB RUN? Robbery Bob?) -> ask right away, before anything else.
+   - News, a person, a game, a product, "latest"... -> web search FIRST, then ask with options built from what you
+     found (real angles, real events). Use only what you found; never invent numbers.
+   - The user gave a link or files -> look at them first (transcribe the video, read the file), then ask.
+   - The request already says everything -> still ask once: show your plan as options ("Go with this plan" / "Change angle" / "Change length").
 1. Create the spec. Say where it goes and how long, the way the user said it:
    ```
    npm run new -- "dogs" --for youtube --seconds 3-4m

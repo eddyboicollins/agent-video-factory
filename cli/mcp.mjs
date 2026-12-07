@@ -146,7 +146,7 @@ const TOOLS = [
   {
     name: "new_video",
     description:
-      "Step 1. Create a new video spec with the right number of scenes for the length, and a varied rhythm of footage and design screens. Returns the spec path. Then fill every WRITE value with video_update_scene.",
+      "Step 1 - but ONLY after you asked the user with your question tool (the one that shows clickable options). Creates the video spec with the right number of scenes for the length. Pass the user's answers as \"asked\". Then fill every WRITE value with video_update_scene.",
     inputSchema: {
       type: "object",
       properties: {
@@ -159,15 +159,44 @@ const TOOLS = [
         facts: str(
           'What you found with your web search tool BEFORE calling this: real dates, numbers, names, quotes, and where from. Required for news, recent events, people, products, games. For a timeless topic (e.g. "why the sea is salty") write "timeless topic".',
         ),
+        asked: str(
+          'REQUIRED: what you asked the user with your question tool (clickable options) and what they picked, e.g. "angle: funny roast | length: 60s | platform: tiktok | voice: male | footage: clips from their link". Ask BEFORE calling this, in every new video, even if the request looks complete (then offer your plan as options to confirm).',
+        ),
       },
-      required: ["topic", "platform", "length", "facts"],
+      required: ["topic", "platform", "length", "facts", "asked"],
     },
-    run: async ({ topic, platform, length, subject, facts }) => {
+    run: async ({ topic, platform, length, subject, facts, asked }) => {
+      // every new video starts with the user's choices: refuse until they were asked
+      const a = String(asked || "").trim();
+      if (a.length < 20 || /^(none|n\/?a|no|skip|not asked|nothing|-|\.+)$/i.test(a) || /\b(didn'?t|did not|not) ask/i.test(a)) {
+        return [
+          "NOT CREATED - ask the user first.",
+          "Use your question tool (the one with clickable options - in opencode it is called \"question\") ONCE, with 2-4 short questions, each with 2-4 options plus your recommended pick first. Good questions:",
+          "- angle / hook (offer 2-3 concrete angles for THIS topic)",
+          "- length and platform (e.g. 45s TikTok / 60s Shorts / 3 min YouTube)",
+          "- footage (their link's clips / Pexels / real photos / design screens) and style (serious, hype, funny, documentary)",
+          "- voice language/gender if unclear",
+          "Need facts to ask good questions (news, a person, a game, \"latest\")? Web search FIRST, then ask with options built from what you found.",
+          "The request already answers everything? Still ask once: show your plan as options (\"Go with this plan\" / \"Change angle\" / \"Change length\").",
+          "Then call video_new_video again with \"asked\": the questions and the user's picks.",
+        ].join("\n");
+      }
       const args = [topic, "--for", platform, "--seconds", String(length)];
       if (subject && String(subject).trim()) args.push("--subject", String(subject).trim());
       if (facts && String(facts).trim()) args.push("--facts", String(facts).trim());
       const r = await runScript("cli/new.mjs", args);
-      return toToolHints(r.out).replace(/edit (specs\/\S+): replace EVERY value/g, "fill $1 with video_update_scene: replace EVERY value");
+      // keep the user's choices in the spec, so every later step (and a later chat) follows them
+      const made = (r.out.match(/specs\/[\w.-]+\.json/) || [])[0];
+      if (made) {
+        try {
+          const raw = readRaw(made);
+          raw.brief = a;
+          writeRaw(made, raw);
+        } catch {
+          /* the brief is a convenience */
+        }
+      }
+      return toToolHints(r.out + "\nUSER'S CHOICES (follow them in every scene): " + a).replace(/edit (specs\/\S+): replace EVERY value/g, "fill $1 with video_update_scene: replace EVERY value");
     },
   },
   {
@@ -484,7 +513,8 @@ const LABELS = {
   look_at_scene: ["Look at scene", { readOnlyHint: true }],
 };
 
-const INSTRUCTIONS = `THE USER COMES FIRST: if the user says wait, stop, hold on, no, or asks a question, stop working at once - call no more tools - answer them and wait for their go.
+const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, footage, tone. Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
+THE USER COMES FIRST: if the user says wait, stop, hold on, no, or asks a question, stop working at once - call no more tools - answer them and wait for their go.
 Facts first: for news, recent events, numbers, people or products, use your web search tool BEFORE writing, and pass what you found as "facts" to video_new_video. Never invent facts.
 Video tools for this repo (also read AGENTS.md). Order: video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK -> video_find_media, then fix CHECK lines -> video_make_video -> tell the user and STOP.
 Generic visuals: Pexels (video_search_videos, set "stockId"). Real footage of a real moment (news, a person speaking, a launch, a trailer): video_search_web_videos -> video_transcribe (find the moment) -> video_cut_clip -> set "clip". A specific person/game/product/place/event: video_search_photos, set "type":"photo" + "photoUrl". A video ABOUT a named thing (a game, person, product...) must show it: pass "subject" to video_new_video, and use real photos for every scene that names something specific.
