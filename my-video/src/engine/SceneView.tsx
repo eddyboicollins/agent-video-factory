@@ -208,7 +208,8 @@ const ColumnView: React.FC<{ column: Column; accent: string; fg: string; hairlin
 }) => {
   const frame = useCurrentFrame();
   const { width: vw, height: vh } = useVideoConfig();
-  const u = Math.min(vw, vh) / 1080; // scale with the canvas
+  // scale with the canvas; landscape frames are wide, so design text is a bit bigger there
+  const u = (Math.min(vw, vh) / 1080) * (vw > vh ? 1.3 : 1);
   const bad = "#E45B5B";
   const tone = column.tone === "bad" ? bad : accent;
 
@@ -363,6 +364,8 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
   );
   const pad = Math.round(width * 0.06);
   const base = Math.min(width, height);
+  // design screens: landscape frames are wide, so their text is bigger (footage overlays keep `base`)
+  const dbase = base * (width > height ? 1.3 : 1);
   const captionText =
     scene.captionText ||
     scene.headline ||
@@ -477,8 +480,8 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
             muted={muted}
             accent={accent}
             align={scene.align ?? "left"}
-            headlineSize={Math.round(base * 0.1)}
-            subSize={Math.round(base * 0.042)}
+            headlineSize={Math.round(dbase * 0.1)}
+            subSize={Math.round(dbase * 0.042)}
           />
         </div>
         {caption}
@@ -494,9 +497,10 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
         <div
           style={{
             position: "absolute",
-            left: pad,
-            width: width - pad * 2,
-            top: scene.top ?? Math.round(height * 0.2),
+            // landscape: a centred card, not a 1700 px wide strip
+            left: width > height ? Math.round(width * 0.16) : pad,
+            width: width > height ? Math.round(width * 0.68) : width - pad * 2,
+            top: scene.top ?? Math.round(height * (width > height ? 0.12 : 0.2)),
             borderRadius: 22,
             background: theme.surface,
             border: `1px solid ${theme.hairline}`,
@@ -506,7 +510,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           }}
         >
           {scene.panelTitle ? (
-            <div style={{ color: fg, fontSize: Math.round(base * 0.05), fontWeight: 700, marginBottom: 26 }}>
+            <div style={{ color: fg, fontSize: Math.round(dbase * 0.05), fontWeight: 700, marginBottom: 26 }}>
               {scene.panelTitle}
             </div>
           ) : null}
@@ -526,11 +530,11 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
                   transform: `translateX(${interpolate(p, [0, 1], [14, 0])}px)`,
                 }}
               >
-                <span style={{ color: muted, fontSize: Math.round(base * 0.04) }}>{row.label}</span>
+                <span style={{ color: muted, fontSize: Math.round(dbase * 0.04) }}>{row.label}</span>
                 <span
                   style={{
                     color: row.accent ? accent : fg,
-                    fontSize: Math.round(base * 0.045),
+                    fontSize: Math.round(dbase * 0.045),
                     fontWeight: 500,
                     textAlign: "right",
                   }}
@@ -550,7 +554,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
                 color: accent,
                 background: `${accent}1f`,
                 border: `1px solid ${accent}55`,
-                fontSize: Math.round(base * 0.026),
+                fontSize: Math.round(dbase * 0.026),
                 fontWeight: 600,
               }}
             >
@@ -572,10 +576,10 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
             position: "absolute",
             left: pad,
             right: pad,
-            top: scene.top ?? Math.round(height * 0.24),
+            top: scene.top ?? Math.round(height * (width > height ? 0.12 : 0.2)),
             display: "flex",
             gap: Math.round(base * 0.03),
-            height: Math.round(height * 0.44),
+            height: Math.round(height * (width > height ? 0.6 : 0.48)),
           }}
         >
           {scene.left ? (
@@ -602,9 +606,9 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
             top: scene.top ?? Math.round(height * 0.3),
           }}
         >
-          <CountValue value={scene.value ?? "0"} color={accent} size={Math.round(base * 0.2)} />
+          <CountValue value={scene.value ?? "0"} color={accent} size={Math.round(dbase * 0.2)} />
           {scene.label ? (
-            <div style={{ marginTop: 16, color: muted, fontSize: Math.round(base * 0.04), lineHeight: 1.4 }}>
+            <div style={{ marginTop: 16, color: muted, fontSize: Math.round(dbase * 0.04), lineHeight: 1.4 }}>
               {scene.label}
             </div>
           ) : null}
@@ -649,7 +653,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           motion={look.motion}
           color={fg}
           accent={accent}
-          size={Math.round(base * 0.1)}
+          size={Math.round(dbase * 0.1)}
           align="center"
           width={width - pad * 2}
         />
@@ -657,7 +661,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
           <div
             style={{
               color: muted,
-              fontSize: Math.round(base * 0.04),
+              fontSize: Math.round(dbase * 0.04),
               lineHeight: 1.4,
               textAlign: "center",
               maxWidth: width - pad * 2,
@@ -673,7 +677,7 @@ export const SceneView: React.FC<{ scene: SceneSpec; spec: VideoSpec }> = ({ sce
               color: "#FFFFFF",
               padding: "18px 36px",
               borderRadius: 12,
-              fontSize: Math.round(base * 0.034),
+              fontSize: Math.round(dbase * 0.034),
               fontWeight: 600,
               letterSpacing: "-0.01em",
               boxShadow: "0 10px 28px rgba(10, 14, 22, 0.14)",

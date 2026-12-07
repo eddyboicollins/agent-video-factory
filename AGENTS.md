@@ -176,11 +176,12 @@ Match them to the story, e.g. history -> `Libre Baskerville` + `film` + `grain` 
 `outline` + `zoom`; finance -> `IBM Plex Sans` + `cool` + `box` + `slide`; true crime -> `Oswald` + `noir` + `vignette` + `fade`.
 
 Per design screen you can also choose:
-- `"style"` (backdrop): `grid`, `rings`, `stripes`, `dots`, `blocks`, `orbit`, `ghost` (giant outline word)
+- `"style"` (backdrop): `grid`, `rings`, `stripes`, `dots`, `blocks`, `orbit`, `ghost` (giant outline word), `spotlight` (moving glow), `waves` (flowing lines), `frame` (accent border draws in), `slash` (diagonal colour sweep)
 - `"motion"` (headline animation): `rise`, `slide`, `type` (typewriter), `pop`
 - a key word of a `headline` in the accent colour with stars: `"headline": "Sleep is *medicine*"`.
 - Vary them: don't use the same block or style twice in a row. Blocks are not only for products - `chart` for any numbers,
-  `kinetic` for punchlines, `toast` for "notifications"/quotes, `testimonial` for a famous quote, `search` for "people googled...".
+  `kinetic` for punchlines, `toast` for "notifications"/quotes, `testimonial` for a famous quote, `search` for "people googled...",
+  `list` for a top-3 / steps / reasons, `timeline` for dates in order, `stats` for 2-4 big numbers side by side.
 
 ## Promoting a product / SaaS (blocks, html, brand)
 
@@ -192,6 +193,7 @@ Per design screen you can also choose:
    - `features`: `"items": [{"title","text"}]` (2-4) · `pricing`: `"plans": [{"name","price","period","features":[],"highlight":true}]`
    - `toast`: `"items": [{"title","text"}]` · `search`: `"text"`, `"results": []` · `chart`: `"bars": [{"label","value"}]`, `"unit"`
    - `testimonial`: `"quote"`, `"author"`, `"role"` · `kinetic`: `"words": ["Ship", "*faster*"]`
+   - `list`: `"items": [{"title","text"}]` (numbered 01-05) · `timeline`: `"items": [{"title": "1943", "text": "First Oscar"}]` · `stats`: `"items": [{"title": "87%", "text": "label"}]` (2-4, numbers count up)
    - all blocks also take `"headline"` and `"kicker"`.
 3. Only if you write good CSS: **html** scenes. Rules:
    - Animate with CSS `@keyframes` (they are synced to the video automatically). No `transition`, no `<script>`.

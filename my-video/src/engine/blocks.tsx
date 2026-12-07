@@ -7,7 +7,7 @@ import type { SceneSpec, VideoSpec } from "./types";
  * ("items", "plans", "bars", "text"...) and the motion design is done here.
  * Everything stays in the top ~62% of the frame so captions never cover it.
  */
-export const BLOCKS = ["browser", "phone", "features", "pricing", "toast", "search", "chart", "testimonial", "kinetic"] as const;
+export const BLOCKS = ["browser", "phone", "features", "pricing", "toast", "search", "chart", "testimonial", "kinetic", "list", "timeline", "stats"] as const;
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const ease = Easing.bezier(0.2, 0.8, 0.2, 1);
@@ -24,7 +24,8 @@ const useLayout = () => {
   // safe stage: above the caption band
   const top = Math.round(height * (vertical ? 0.12 : 0.1));
   const stageH = Math.round(height * (vertical ? 0.52 : 0.56));
-  return { width, height, base, vertical, pad, top, stageH, u: base / 1080 };
+  // landscape frames are wide: blocks are drawn a bit bigger there so they fill the screen
+  return { width, height, base, vertical, pad, top, stageH, u: (base / 1080) * (vertical ? 1 : 1.25) };
 };
 
 const Media: React.FC<{ src?: string; style?: React.CSSProperties }> = ({ src, style }) => {
@@ -361,7 +362,108 @@ const Kinetic: React.FC<P> = ({ scene, fg, accent }) => {
   );
 };
 
-const MAP: Record<string, React.FC<P>> = { browser: Browser, phone: Phone, features: Features, pricing: Pricing, toast: Toast, search: Search, chart: Chart, testimonial: Testimonial, kinetic: Kinetic };
+// ------------------------------------------------------------ list (numbered: top 3, steps, reasons)
+const List: React.FC<P> = ({ scene, fg, muted, accent, hairline }) => {
+  const frame = useCurrentFrame();
+  const { u } = useLayout();
+  const items = (scene.items ?? []).slice(0, 5);
+  return (
+    <Stage>
+      <Title text={scene.headline} kicker={scene.kicker} fg={fg} accent={accent} />
+      {items.map((it, i) => {
+        const p = interpolate(frame, [4 + i * 6, 16 + i * 6], [0, 1], { ...clamp, easing: ease });
+        return (
+          <div key={i} style={{ display: "flex", alignItems: "center", gap: 28 * u, padding: `${16 * u}px 0`, borderTop: i ? `1px solid ${hairline}` : "none", opacity: p, transform: `translateX(${(1 - p) * 40}px)` }}>
+            <div style={{ color: accent, fontSize: 78 * u, fontWeight: 900, letterSpacing: "-0.05em", width: 96 * u, flexShrink: 0, lineHeight: 1 }}>{String(i + 1).padStart(2, "0")}</div>
+            <div>
+              <div style={{ color: fg, fontSize: 46 * u, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.15 }}>{it.title}</div>
+              {it.text ? <div style={{ color: muted, fontSize: 30 * u, marginTop: 6 * u, lineHeight: 1.3 }}>{it.text}</div> : null}
+            </div>
+          </div>
+        );
+      })}
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------ timeline (dates / steps in order)
+const Timeline: React.FC<P> = ({ scene, fg, muted, accent, hairline }) => {
+  const frame = useCurrentFrame();
+  const { u, vertical } = useLayout();
+  const items = (scene.items ?? []).slice(0, vertical ? 5 : 5);
+  const line = interpolate(frame, [0, 10 + items.length * 7], [0, 1], { ...clamp, easing: ease });
+  const dot = 22 * u;
+  if (vertical) {
+    return (
+      <Stage>
+        <Title text={scene.headline} kicker={scene.kicker} fg={fg} accent={accent} />
+        <div style={{ position: "relative", paddingLeft: 56 * u }}>
+          <div style={{ position: "absolute", left: dot / 2 - 2, top: 8 * u, width: 4, height: `${line * 100}%`, background: hairline }} />
+          {items.map((it, i) => {
+            const p = interpolate(frame, [6 + i * 7, 18 + i * 7], [0, 1], { ...clamp, easing: ease });
+            return (
+              <div key={i} style={{ position: "relative", marginBottom: 30 * u, opacity: p, transform: `translateY(${(1 - p) * 20}px)` }}>
+                <div style={{ position: "absolute", left: -56 * u, top: 10 * u, width: dot, height: dot, borderRadius: "50%", background: accent, transform: `scale(${p})` }} />
+                <div style={{ color: accent, fontSize: 34 * u, fontWeight: 800 }}>{it.title}</div>
+                {it.text ? <div style={{ color: fg, fontSize: 40 * u, lineHeight: 1.25, marginTop: 4 * u }}>{it.text}</div> : null}
+              </div>
+            );
+          })}
+        </div>
+      </Stage>
+    );
+  }
+  return (
+    <Stage>
+      <Title text={scene.headline} kicker={scene.kicker} fg={fg} accent={accent} />
+      <div style={{ position: "relative", marginTop: 40 * u }}>
+        <div style={{ position: "absolute", left: 0, top: dot / 2 - 2, height: 4, width: `${line * 100}%`, background: hairline }} />
+        <div style={{ display: "flex", gap: 24 * u }}>
+          {items.map((it, i) => {
+            const p = interpolate(frame, [6 + i * 7, 18 + i * 7], [0, 1], { ...clamp, easing: ease });
+            return (
+              <div key={i} style={{ flex: 1, opacity: p, transform: `translateY(${(1 - p) * 24}px)` }}>
+                <div style={{ width: dot, height: dot, borderRadius: "50%", background: accent, transform: `scale(${p})`, marginBottom: 22 * u }} />
+                <div style={{ color: accent, fontSize: 52 * u, fontWeight: 800, letterSpacing: "-0.02em" }}>{it.title}</div>
+                {it.text ? <div style={{ color: fg, fontSize: 36 * u, lineHeight: 1.3, marginTop: 8 * u }}>{it.text}</div> : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------ stats (2-4 big numbers side by side)
+const Stats: React.FC<P> = ({ scene, fg, muted, accent, surface, hairline }) => {
+  const frame = useCurrentFrame();
+  const { u, vertical } = useLayout();
+  const items = (scene.items ?? []).slice(0, 4);
+  return (
+    <Stage>
+      <Title text={scene.headline} kicker={scene.kicker} fg={fg} accent={accent} />
+      <div style={{ display: "grid", gridTemplateColumns: vertical ? "1fr 1fr" : `repeat(${Math.max(1, items.length)}, 1fr)`, gap: 22 * u }}>
+        {items.map((it, i) => {
+          const p = interpolate(frame, [4 + i * 5, 20 + i * 5], [0, 1], { ...clamp, easing: back });
+          // count up the number inside the value ("$4.2B", "87%", "1,200")
+          const m = String(it.title).match(/^(\D*)([\d,.]+)(.*)$/);
+          const n = m ? Number(m[2].replace(/,/g, "")) : NaN;
+          const dec = m && m[2].includes(".") ? m[2].split(".")[1].length : 0;
+          const shown = m && Number.isFinite(n) ? `${m[1]}${(n * Math.min(1, p)).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}${m[3]}` : it.title;
+          return (
+            <div key={i} style={{ background: surface, border: `1px solid ${hairline}`, borderRadius: 20 * u, padding: `${30 * u}px ${28 * u}px`, opacity: Math.min(1, p * 1.5), transform: `scale(${0.85 + Math.min(1, p) * 0.15})` }}>
+              <div style={{ color: accent, fontSize: 86 * u, fontWeight: 900, letterSpacing: "-0.04em", lineHeight: 1 }}>{shown}</div>
+              {it.text ? <div style={{ color: muted, fontSize: 28 * u, marginTop: 12 * u, lineHeight: 1.3 }}>{it.text}</div> : null}
+            </div>
+          );
+        })}
+      </div>
+    </Stage>
+  );
+};
+
+const MAP: Record<string, React.FC<P>> = { browser: Browser, phone: Phone, features: Features, pricing: Pricing, toast: Toast, search: Search, chart: Chart, testimonial: Testimonial, kinetic: Kinetic, list: List, timeline: Timeline, stats: Stats };
 
 export const BlockScene: React.FC<P> = (props) => {
   const C = MAP[props.scene.block ?? ""] ?? Features;

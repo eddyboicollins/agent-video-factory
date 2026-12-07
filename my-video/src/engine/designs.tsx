@@ -8,7 +8,7 @@ import type { SceneSpec, VideoSpec } from "./types";
  * automatically: consecutive design screens never look the same, and the
  * starting point depends on the video's slug so two videos differ too.
  */
-export const STYLES = ["grid", "rings", "stripes", "dots", "blocks", "orbit", "ghost"] as const;
+export const STYLES = ["grid", "rings", "stripes", "dots", "blocks", "orbit", "ghost", "spotlight", "waves", "frame", "slash"] as const;
 export const MOTIONS = ["rise", "slide", "type", "pop"] as const;
 export type DesignStyle = (typeof STYLES)[number];
 export type HeadlineMotion = (typeof MOTIONS)[number];
@@ -29,7 +29,7 @@ export function pickDesign(spec: VideoSpec, scene: SceneSpec): { style: DesignSt
   const h = hash(spec.slug);
   const style = (STYLES as readonly string[]).includes(scene.style ?? "")
     ? (scene.style as DesignStyle)
-    : STYLES[(h + k * 3) % STYLES.length]; // step 3 is coprime with 7: no repeats in a row
+    : STYLES[(h + k * 3) % STYLES.length]; // step 3 is coprime with 11: no repeats in a row
   const motion = (MOTIONS as readonly string[]).includes(scene.motion ?? "")
     ? (scene.motion as HeadlineMotion)
     : MOTIONS[(Math.floor(h / 7) + k) % MOTIONS.length];
@@ -117,13 +117,22 @@ export const DesignBackdrop: React.FC<{
   }
 
   if (style === "stripes") {
+    // One oversized layer slid with a transform (no background tiling = no seam), with 1px soft edges
+    // so the stripes stay clean when they move (hard edges turn into blocky artifacts in the video).
     const band = Math.round(base * 0.06);
+    const c = `${accent}14`;
+    const margin = band * 4;
     layer = (
       <AbsoluteFill>
-        <AbsoluteFill
+        <div
           style={{
-            backgroundImage: `repeating-linear-gradient(135deg, ${accent}14 0px, ${accent}14 ${band}px, transparent ${band}px, transparent ${band * 2}px)`,
-            backgroundPosition: `${t * band * 4}px 0px`,
+            position: "absolute",
+            left: -margin,
+            top: -margin,
+            width: width + margin * 2,
+            height: height + margin * 2,
+            backgroundImage: `repeating-linear-gradient(135deg, ${c} 0px, ${c} ${band - 1}px, transparent ${band + 1}px, transparent ${band * 2 - 1}px, ${c} ${band * 2}px)`,
+            transform: `translateX(${t * band * 2 * Math.SQRT2}px)`,
             opacity: intro,
           }}
         />
@@ -277,10 +286,102 @@ export const DesignBackdrop: React.FC<{
     );
   }
 
+  if (style === "spotlight") {
+    // a soft pool of accent light drifting across the screen
+    const x = interpolate(t, [0, 1], [25, 70]);
+    const y = interpolate(t, [0, 1], [35, 55]);
+    layer = (
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(ellipse ${Math.round(base * 0.9)}px ${Math.round(base * 0.7)}px at ${x}% ${y}%, ${accent}33 0%, ${accent}10 45%, transparent 75%)`,
+          opacity: intro,
+        }}
+      />
+    );
+  }
+
+  if (style === "waves") {
+    // thin flowing lines, drawn as SVG
+    const lines = 7;
+    const amp = height * 0.035;
+    const phase = t * Math.PI * 2;
+    const path = (k: number) => {
+      const y0 = height * (0.55 + k * 0.06);
+      let d = `M 0 ${y0.toFixed(1)}`;
+      for (let x = 0; x <= width; x += width / 48) {
+        const y = y0 + Math.sin((x / width) * Math.PI * 3 + phase + k * 0.6) * amp * (1 - k * 0.08);
+        d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+      }
+      return d;
+    };
+    layer = (
+      <AbsoluteFill style={{ opacity: intro }}>
+        <svg width={width} height={height}>
+          {Array.from({ length: lines }, (_, k) => (
+            <path key={k} d={path(k)} fill="none" stroke={k === 2 ? accent : hairline} strokeWidth={k === 2 ? 3 : 2} opacity={k === 2 ? 0.6 : 0.9} />
+          ))}
+        </svg>
+      </AbsoluteFill>
+    );
+  }
+
+  if (style === "frame") {
+    // a thick accent frame that draws itself around the screen
+    const p = interpolate(frame, [0, 24], [0, 1], { ...clamp, easing: ease });
+    const inset = Math.round(base * 0.035);
+    const thick = Math.max(4, Math.round(base * 0.006));
+    const w = width - inset * 2;
+    const h = height - inset * 2;
+    const perim = 2 * (w + h);
+    layer = (
+      <AbsoluteFill>
+        <svg width={width} height={height}>
+          <rect x={inset} y={inset} width={w} height={h} fill="none" stroke={accent} strokeWidth={thick} strokeDasharray={perim} strokeDashoffset={perim * (1 - p)} opacity={0.75} />
+          <rect x={inset * 1.8} y={inset * 1.8} width={width - inset * 3.6} height={height - inset * 3.6} fill="none" stroke={hairline} strokeWidth={1} opacity={intro} />
+        </svg>
+      </AbsoluteFill>
+    );
+  }
+
+  if (style === "slash") {
+    // a big diagonal colour block sweeping in from the right
+    const p = interpolate(frame, [0, 18], [0, 1], { ...clamp, easing: ease });
+    const drift = t * width * 0.03;
+    layer = (
+      <AbsoluteFill>
+        <div
+          style={{
+            position: "absolute",
+            top: -height * 0.2,
+            bottom: -height * 0.2,
+            right: -width * 0.1 - drift,
+            width: width * 0.42 * p,
+            background: `linear-gradient(180deg, ${accent}2a, ${accent}10)`,
+            transform: "skewX(-14deg)",
+            transformOrigin: "100% 50%",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            top: -height * 0.2,
+            bottom: -height * 0.2,
+            right: width * 0.42 * p - width * 0.1 - drift,
+            width: Math.max(3, Math.round(base * 0.004)),
+            background: accent,
+            opacity: 0.8 * p,
+            transform: "skewX(-14deg)",
+            transformOrigin: "100% 50%",
+          }}
+        />
+      </AbsoluteFill>
+    );
+  }
+
   return (
     <AbsoluteFill style={{ backgroundColor: bg, overflow: "hidden" }}>
       {layer}
-      {style !== "stripes" && style !== "blocks" ? <Rule accent={accent} /> : null}
+      {style !== "stripes" && style !== "blocks" && style !== "frame" && style !== "slash" ? <Rule accent={accent} /> : null}
     </AbsoluteFill>
   );
 };

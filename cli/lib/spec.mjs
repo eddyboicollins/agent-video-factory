@@ -13,7 +13,7 @@ import { resolveClip } from "./webvideo.mjs";
 export const STOCK_TYPES = ["stock", "photo"]; // footage: Pexels video or a real photo
 export const CSS_TYPES = ["text", "metric", "panel", "split", "end", "html", "block"];
 export const TYPES = [...STOCK_TYPES, ...CSS_TYPES];
-export const BLOCKS = ["browser", "phone", "features", "pricing", "toast", "search", "chart", "testimonial", "kinetic"];
+export const BLOCKS = ["browser", "phone", "features", "pricing", "toast", "search", "chart", "testimonial", "kinetic", "list", "timeline", "stats"];
 /** What each block needs (checked) - a cheap model only fills these. */
 const BLOCK_NEEDS = {
   browser: ["media"],
@@ -25,6 +25,9 @@ const BLOCK_NEEDS = {
   chart: ["bars"],
   testimonial: ["quote", "author"],
   kinetic: ["words|headline"],
+  list: ["items"],
+  timeline: ["items"],
+  stats: ["items"],
 };
 export const BRANDS = path.join(WORKSPACE, "brands");
 
@@ -111,7 +114,7 @@ export const MAX_STOCK_RUN = 4;
 /** Above this many words a single line runs long (~9 s); split it. */
 export const MAX_WORDS = 28;
 
-export const STYLES = ["grid", "rings", "stripes", "dots", "blocks", "orbit", "ghost"];
+export const STYLES = ["grid", "rings", "stripes", "dots", "blocks", "orbit", "ghost", "spotlight", "waves", "frame", "slash"];
 export const MOTIONS = ["rise", "slide", "type", "pop"];
 
 /** Colour looks. Pick one with "look"; npm run new picks one from the topic. */
