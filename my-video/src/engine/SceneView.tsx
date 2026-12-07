@@ -161,6 +161,16 @@ const GRADES: Record<string, string | undefined> = {
   noir: "grayscale(1) contrast(1.45) brightness(0.9)",
 };
 
+const SHADE = "4,6,10";
+const footageShade = (scene: SceneSpec) => {
+  if (scene.type === "html" || scene.type === "block") return `rgba(${SHADE},0.45)`;
+  const bottom = `linear-gradient(180deg, rgba(${SHADE},0) 58%, rgba(${SHADE},0.45) 76%, rgba(${SHADE},0.78) 100%)`;
+  const hasCopy = Boolean(scene.kicker || scene.headline || scene.sub);
+  if (!hasCopy) return bottom;
+  const top = `linear-gradient(180deg, rgba(${SHADE},0.62) 0%, rgba(${SHADE},0.35) 26%, rgba(${SHADE},0) 46%)`;
+  return `${top}, ${bottom}`;
+};
+
 const Backdrop: React.FC<{ scene: SceneSpec; index?: number; grade?: string }> = ({ scene, index = 0, grade }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
@@ -190,10 +200,12 @@ const Backdrop: React.FC<{ scene: SceneSpec; index?: number; grade?: string }> =
       </AbsoluteFill>
       <AbsoluteFill
         style={{
-          // lighter shade over a centred clip so the clip itself stays bright
-          opacity: scene.overlay ?? (letterbox ? 0.55 : 1),
-          background:
-            "linear-gradient(180deg, rgba(4,6,10,0.68) 0%, rgba(4,6,10,0.28) 34%, rgba(4,6,10,0.55) 62%, rgba(4,6,10,0.94) 100%)",
+          // Shade only where text sits, so the footage itself stays bright:
+          // - bottom band behind the captions (always)
+          // - top band only when the scene has its own headline/kicker over the footage
+          // html/block scenes keep a soft full shade (their text can be anywhere).
+          opacity: scene.overlay ?? 1,
+          background: footageShade(scene),
         }}
       />
     </>
