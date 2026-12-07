@@ -18,6 +18,7 @@ commands and instead of editing the JSON file - same steps, safer:
 | look & design | `video_update_video` (look, accent, design, title) |
 | 3. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
 | real footage from the web | `video_search_web_videos` (YouTube, TikTok, X, Facebook, Instagram -> CODE like `V7K2Q`) -> `video_transcribe` (what is said, with times; `find` jumps to words) -> `video_cut_clip` (from-to, optional crop `area` -> CODE like `C7K2Q`) -> `video_update_scene` with `{"clip": "C7K2Q"}` |
+| AI image (only for things that don't exist for real) | `video_ai_image` (prompt -> CODE like `A7K2Q`, ~15-45 s) -> `video_update_scene` with `{"ai": "A7K2Q"}` |
 | 4. check | `video_check` until SPEC OK |
 | 5. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
 | 6. render | `video_make_video` -> tell the user its line and STOP |
@@ -102,6 +103,10 @@ What keeps the engine working (please keep these):
      The clip is silent (your voice plays over it); cut about as long as the sentence (3-8 s, max 60).
      `--area`: `full` (whole picture), `center`/`left`/`right`/`top`/`bottom` (crop to the video's shape there),
      or `x,y,w,h` fractions 0-1 (e.g. `0.5,0,0.5,1` = right half). Found a link with web search? Pass the link instead of a code.
+   - Something that doesn't exist for real (a concept, a metaphor, "imagine if...", a mood)? Make an AI image:
+     `npm run ai-image -- "a lone survivor on an empty misty street at dusk, cinematic" --aspect 9:16` -> put `"ai": "<CODE>"`
+     on a `stock` or `photo` scene (or write the prompt itself in `"ai"`; assets/make create it). Never for real people,
+     places, products or events - use real photos or web clips for those. Credits mark it as AI-generated.
    - A product or website? `npm run brand -- https://site.com` gives real screenshots + colours (see "Promoting a product").
    - Nothing fits? Make it a design screen instead (`text`, `metric`, `block`, `html`).
    Not sure? Just write a good `query` / `photo` and let step 5 pick for you - then judge its report.

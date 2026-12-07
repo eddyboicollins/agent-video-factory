@@ -9,6 +9,7 @@ import path from "node:path";
 import { ENGINE, SPECS, WORKSPACE } from "./paths.mjs";
 import { resolvePhoto } from "./picks.mjs";
 import { resolveClip } from "./webvideo.mjs";
+import { AI_RE, resolveAi } from "./aiimage.mjs";
 
 export const STOCK_TYPES = ["stock", "photo"]; // footage: Pexels video or a real photo
 export const CSS_TYPES = ["text", "metric", "panel", "split", "end", "html", "block"];
@@ -375,7 +376,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
     const where = `scene #${n} (${id}, ${type})`;
 
     // text fields: numbers -> strings, objects dropped
-    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos", "style", "motion", "photo", "html", "css", "timeline", "file", "block", "url", "text", "unit", "quote", "author", "role", "image", "photoUrl", "clip"]) {
+    for (const k of ["say", "caption", "query", "kicker", "headline", "sub", "panelTitle", "badge", "value", "label", "cta", "align", "captionPos", "style", "motion", "photo", "html", "css", "timeline", "file", "block", "url", "text", "unit", "quote", "author", "role", "image", "photoUrl", "clip", "ai"]) {
       if (s[k] === undefined || s[k] === null) continue;
       if (typeof s[k] === "number") s[k] = String(s[k]);
       if (typeof s[k] !== "string") {
@@ -418,6 +419,13 @@ export function validateSpec(raw, { file = "spec" } = {}) {
       }
     }
 
+    if (s.ai) {
+      // an AI image: a CODE from npm run ai-image ("A7K2Q"), or a prompt that assets/make turn into an image
+      if (AI_RE.test(s.ai.toUpperCase()) && !resolveAi(s.ai)) errors.push(`${where}: AI image "${s.ai}" is unknown - make it with npm run ai-image -- "prompt", or write the prompt itself in "ai"`);
+      else if (AI_RE.test(s.ai.toUpperCase())) s.ai = s.ai.toUpperCase();
+      else if (s.ai.length < 8) errors.push(`${where}: "ai" needs a real image description (8+ characters), e.g. "a lone survivor on an empty misty street at dusk, cinematic"`);
+    }
+
     // narration: every scene speaks, one sentence
     if (!s.say) errors.push(`${where}: missing "say" (the one spoken sentence for this scene)`);
     else {
@@ -433,9 +441,9 @@ export function validateSpec(raw, { file = "spec" } = {}) {
         s.photo = s.query;
         delete s.query;
       }
-      if (!s.photo && !s.photoUrl) errors.push(`${where}: missing "photo" (what the real photo shows, e.g. "Omaha beach landing 1944")`);
+      if (!s.photo && !s.photoUrl && !s.ai) errors.push(`${where}: missing "photo" (what the real photo shows, e.g. "Omaha beach landing 1944")`);
     } else if (type === "stock") {
-      if (!s.query && !s.stockId && !s.photoUrl && !s.clip) errors.push(`${where}: missing "query" (2-4 words describing the Pexels video, e.g. "dog running beach")`);
+      if (!s.query && !s.stockId && !s.photoUrl && !s.clip && !s.ai) errors.push(`${where}: missing "query" (2-4 words describing the Pexels video, e.g. "dog running beach")`);
     } else if (type === "html" || type === "block") {
       // optional media: "query" (Pexels video), "photo" (real photo) or "image" (a file in my-video/public)
       if (s.image) {
@@ -443,8 +451,9 @@ export function validateSpec(raw, { file = "spec" } = {}) {
         if (!existsSync(path.join(ENGINE, "public", rel))) errors.push(`${where}: image "${s.image}" not found in my-video/public (brand files look like "brand/<name>/desktop.png")`);
         else s.image = rel;
       }
-    } else if (s.query || s.stockId || s.photo || s.photoUrl || s.clip) {
+    } else if (s.query || s.stockId || s.photo || s.photoUrl || s.clip || s.ai) {
       delete s.clip;
+      delete s.ai;
       delete s.photo;
       delete s.photoUrl;
       fixes.push(`${where}: removed "query" - ${type} is a CSS design screen (no video behind it)`);
@@ -472,7 +481,7 @@ export function validateSpec(raw, { file = "spec" } = {}) {
       else {
         for (const need of BLOCK_NEEDS[s.block]) {
           if (need === "media") {
-            if (!s.image && !s.photo && !s.query && !s.stockId && !s.photoUrl && !s.clip) errors.push(`${where}: block "${s.block}" needs "image" (brand screenshot), "photo" or "query" (Pexels video) to show inside it`);
+            if (!s.image && !s.photo && !s.query && !s.stockId && !s.photoUrl && !s.clip && !s.ai) errors.push(`${where}: block "${s.block}" needs "image" (brand screenshot), "photo" or "query" (Pexels video) to show inside it`);
           } else if (need.includes("|")) {
             if (!need.split("|").some((k) => (Array.isArray(s[k]) ? s[k].length : s[k]))) errors.push(`${where}: block "${s.block}" needs "${need.split("|").join('" or "')}"`);
           } else if (Array.isArray(s[need]) ? !s[need].length : !s[need]) {

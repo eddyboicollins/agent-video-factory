@@ -40,6 +40,9 @@ import { downloadImage, imageSize } from "../../tools/images/images.js";
 import { notify } from "../../cli/lib/notify.mjs";
 import { renderJob, stopRender } from "../../cli/lib/render-job.mjs";
 import { resolveClip } from "../../cli/lib/webvideo.mjs";
+import { aiCode, makeAiImage, resolveAi } from "../../cli/lib/aiimage.mjs";
+// "ai": a CODE, or a prompt already made into an image earlier
+const resolveAiFor = (scene) => resolveAi(scene.ai) || resolveAi(aiCode(scene.ai, spec.height > spec.width ? "9:16" : "16:9"));
 
 const imageDims = async (file) => {
   try {
@@ -97,8 +100,8 @@ const slug = spec.slug;
 console.log(`${spec.title} - ${spec.width}x${spec.height} - ${spec.scenes.length} scenes - voice ${spec.voice}`);
 
 // every footage scene must have a checked pick (npm run assets) before rendering
-const needsMedia = (s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip));
-const unpicked = spec.scenes.filter((s) => needsMedia(s) && !s.stockId && !s.photoUrl && !s.clip);
+const needsMedia = (s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip || s.ai));
+const unpicked = spec.scenes.filter((s) => needsMedia(s) && !s.stockId && !s.photoUrl && !s.clip && !s.ai);
 if (!WORKER && !ASSETS && !flags.has("--auto") && unpicked.length) {
   console.log(`\n${unpicked.length} scene(s) have no checked media yet: ${unpicked.map((s) => s.id).join(", ")}`);
   fail(`run: npm run assets -- ${path.relative(WORKSPACE, loaded.path).split(path.sep).join("/")}  - read its report, fix bad picks, then make again`);
@@ -446,7 +449,7 @@ for (const s of spec.scenes) {
     if (dims) s.mediaAspect = Number((dims.width / dims.height).toFixed(3));
   }
 }
-const stockScenes = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.photo || s.query || s.photoUrl || s.stockId || s.clip)));
+const stockScenes = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.photo || s.query || s.photoUrl || s.stockId || s.clip || s.ai)));
 // npm run assets: one run at a time per spec (a second one just says so and exits)
 const assetsLock = path.join(outDir, "assets.lock");
 if (ASSETS) {
@@ -469,7 +472,7 @@ if (ASSETS) {
 }
 for (const [i, scene] of stockScenes.entries()) {
   if (ASSETS) {
-    if (scene.stockId || scene.photoUrl || scene.clip) continue; // picked in an earlier run (delete the pick to search again)
+    if (scene.stockId || scene.photoUrl || scene.clip || (scene.ai && resolveAiFor(scene))) continue; // picked in an earlier run (delete the pick to search again)
     if (processed.length >= BATCH_MAX || Date.now() - batchStart > BATCH_MS) {
       deferred.push(scene.id);
       continue;
@@ -480,6 +483,17 @@ for (const [i, scene] of stockScenes.entries()) {
   const label = `media ${i + 1}/${stockScenes.length} ${scene.id}`;
   const tick = () => progress.set("pexels", (i + 1) / stockScenes.length, `pexels/photos ${i + 1}/${stockScenes.length}`);
   try {
+    if (scene.ai) {
+      // an AI image (npm run ai-image code, or a prompt made into an image now)
+      const a = resolveAiFor(scene) || (await makeAiImage(scene.ai, vertical ? "9:16" : "16:9", (m) => console.log(`${label} ${m}`)));
+      scene.src = `ai/${a.file}`;
+      if (a.width && a.height) scene.mediaAspect = Number((a.width / a.height).toFixed(3));
+      stockMap[scene.id] = { kind: "photo", clipId: a.code, query: a.prompt, title: `AI image: ${a.prompt.slice(0, 80)}`, creator: a.source, pageUrl: "", license: "AI-generated", free: true, file: a.file };
+      mediaReport[scene.id] = { kind: "ai", pick: {}, line: `AI image ${a.code} | ${a.source} | "${a.prompt.slice(0, 80)}"`, match: { queryAll: [], query: [], say: [] }, alts: [] };
+      console.log(`${label} ok AI image ${a.code} (${a.source})`);
+      tick();
+      continue;
+    }
     if (scene.clip) {
       // a clip the agent cut from a web video (npm run cut): already on disk in public/clips
       const c = resolveClip(scene.clip);

@@ -84,6 +84,7 @@ const toToolHints = (text) =>
     .replace(/npm run transcribe -- (\S+)/g, "video_transcribe (video: $1)")
     .replace(/npm run cut -- (\S+) --from (\S+) --to (\S+)(?: --aspect \S+)?/g, "video_cut_clip (video: $1, from: $2, to: $3)")
     .replace(/npm run cut\b/g, "video_cut_clip")
+    .replace(/npm run ai-image -- /g, "video_ai_image ")
     .replace(/"clip" on a stock scene/g, '"clip" with video_update_scene on a stock scene');
 
 function specFile(spec) {
@@ -219,7 +220,7 @@ const TOOLS = [
   {
     name: "update_scene",
     description:
-      'Change fields of ONE scene. "set" merges fields into it, e.g. {"say": "One spoken sentence.", "query": "dog running beach"} or {"type": "photo", "photo": "Eiffel Tower 1889"} or {"stockId": 855986} or {"clip": "C7K2Q"} (a web clip from video_cut_clip). "unset" removes fields, e.g. ["stockId"]. Returns the scene and any problems with it.',
+      'Change fields of ONE scene. "set" merges fields into it, e.g. {"say": "One spoken sentence.", "query": "dog running beach"} or {"type": "photo", "photo": "Eiffel Tower 1889"} or {"stockId": 855986} or {"clip": "C7K2Q"} (a web clip from video_cut_clip) or {"ai": "A7K2Q"} (an AI image from video_ai_image). "unset" removes fields, e.g. ["stockId"]. Returns the scene and any problems with it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -423,6 +424,24 @@ const TOOLS = [
     },
   },
   {
+    name: "ai_image",
+    description:
+      'Makes an AI image (FLUX, no key; about 15-45 s) shaped for this video and returns its CODE (like A7K2Q). Then video_update_scene with {"ai": "<CODE>"} on a stock or photo scene. Use it ONLY for things that don\'t exist for real: concepts, metaphors, "imagine if...", a mood. Real people, places, products, events: real photos or web clips instead. Write a vivid prompt: subject, setting, light, style ("cinematic", "photorealistic", "illustration").',
+    inputSchema: {
+      type: "object",
+      properties: {
+        spec: specArg,
+        prompt: str('what the image shows, e.g. "a lone survivor on an empty misty street at dusk, cinematic, photorealistic"'),
+      },
+      required: ["spec", "prompt"],
+    },
+    run: async ({ spec, prompt }) => {
+      const raw = readRaw(specFile(spec));
+      const shape = raw.aspect === "16:9" || raw.aspect === "9:16" ? raw.aspect : Number(raw.width) > Number(raw.height) ? "16:9" : "9:16";
+      return toToolHints((await runScript("cli/aiimage.mjs", [prompt, "--aspect", shape], { timeoutMs: 6 * 60 * 1000 })).out);
+    },
+  },
+  {
     name: "find_media",
     description:
       "Step 3 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Runs until all scenes are done - just wait for it. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks.",
@@ -508,6 +527,7 @@ const LABELS = {
   search_web_videos: ["Search web videos", { readOnlyHint: true, openWorldHint: true }],
   transcribe: ["Transcribe video", { readOnlyHint: true, openWorldHint: true }],
   cut_clip: ["Cut clip", { readOnlyHint: false, openWorldHint: true }],
+  ai_image: ["Make AI image", { readOnlyHint: false, openWorldHint: true }],
   stop_render: ["Stop render", { readOnlyHint: false, destructiveHint: true }],
   brand_kit: ["Grab brand kit", { readOnlyHint: false, openWorldHint: true }],
   look_at_scene: ["Look at scene", { readOnlyHint: true }],

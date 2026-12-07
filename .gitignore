@@ -35,3 +35,4 @@ specs/scenes/
 # Web video downloader (fetched on first use) and clips cut from web videos
 tools/bin/
 my-video/public/clips/
+my-video/public/ai/

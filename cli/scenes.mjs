@@ -15,7 +15,7 @@ if (!r.spec || !r.raw) {
 }
 const raw = r.raw.scenes || [];
 const footage = (s) => STOCK_TYPES.includes(s.type);
-const needs = (s) => footage(s) || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip));
+const needs = (s) => footage(s) || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip || s.ai));
 let run = 0;
 let picked = 0;
 let need = 0;
@@ -26,11 +26,12 @@ raw.forEach((s, i) => {
   let media = "";
   if (needs(s)) {
     need++;
-    if (s.clip) media = `media: web clip ${s.clip}`;
+    if (s.ai) media = `media: AI image`;
+    else if (s.clip) media = `media: web clip ${s.clip}`;
     else if (s.stockId) media = `media: Pexels ${s.stockId}`;
     else if (s.photoUrl) media = "media: photo";
     else media = "media: NOT PICKED";
-    if (s.stockId || s.photoUrl || s.clip) picked++;
+    if (s.stockId || s.photoUrl || s.clip || s.ai) picked++;
   }
   const what = s.headline || s.value || s.panelTitle || s.block || s.query || s.photo || "";
   const say = String(s.say || "(no say)").slice(0, 70);
