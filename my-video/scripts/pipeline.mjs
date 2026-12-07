@@ -58,6 +58,8 @@ const flags = new Set(argv.filter((a) => a.startsWith("--")));
 const WORKER = flags.has("--worker");
 /** npm run assets: find + check media for every scene, write the picks into the spec, stop (no voice, no render) */
 const ASSETS = flags.has("--assets");
+/** npm run preview-scenes: media + design, timed from the words (no voice), rendered as still pictures - nothing final */
+const PREVIEW = flags.has("--preview");
 const optValue = (name) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
@@ -85,7 +87,7 @@ const exists = (p) => existsSync(p);
 step(1, "check spec");
 const loaded = loadSpec(specArg);
 if (!printReport(loaded, { okLine: "spec OK" })) fail("fix the SPEC ERRORS above, then run the same command again");
-if (!WORKER && !ASSETS && loaded.spec.scenes.some((s) => s.type === "html")) {
+if (!WORKER && !ASSETS && !PREVIEW && loaded.spec.scenes.some((s) => s.type === "html")) {
   const lint = await lintHtmlScenes(loaded.spec);
   for (const w of lint.warnings) console.log(`warn: ${w}`);
   if (lint.errors.length) {
@@ -102,7 +104,7 @@ console.log(`${spec.title} - ${spec.width}x${spec.height} - ${spec.scenes.length
 // every footage scene must have a checked pick (npm run assets) before rendering
 const needsMedia = (s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip || s.ai));
 const unpicked = spec.scenes.filter((s) => needsMedia(s) && !s.stockId && !s.photoUrl && !s.clip && !s.ai);
-if (!WORKER && !ASSETS && !flags.has("--auto") && unpicked.length) {
+if (!WORKER && !ASSETS && !PREVIEW && !flags.has("--auto") && unpicked.length) {
   console.log(`\n${unpicked.length} scene(s) have no checked media yet: ${unpicked.map((s) => s.id).join(", ")}`);
   fail(`run: npm run assets -- ${path.relative(WORKSPACE, loaded.path).split(path.sep).join("/")}  - read its report, fix bad picks, then make again`);
 }
@@ -135,7 +137,7 @@ const ffmpeg = ffmpegPath();
   // ---- hand off to a background worker and return at once (default).
   // Agents that wait on a long-running shell keep polling it; with nothing left
   // running in their shell they reply and stop. A desktop notification brings the link.
-  if (!WORKER && !ASSETS && !flags.has("--foreground") && !flags.has("--no-render")) {
+  if (!WORKER && !ASSETS && !PREVIEW && !flags.has("--foreground") && !flags.has("--no-render")) {
     const progFile = path.join(outDir, "progress.json");
     const job = renderJob(outDir);
     if (job.running && flags.has("--restart")) {
@@ -192,7 +194,8 @@ const ffmpeg = ffmpegPath();
     process.exit(0);
   }
 
-  progress = ASSETS ? { set() {}, done() {}, fail() {} } : createProgress(outDir, slug, budget);
+  // assets / preview never touch the render's progress file (a render of this video may be running)
+  progress = ASSETS || PREVIEW ? { set() {}, done() {}, fail() {} } : createProgress(outDir, slug, budget);
   progress.set("pexels", 0, "starting");
 }
 
@@ -601,7 +604,10 @@ if (ASSETS) {
   assetsReport();
   process.exit(0);
 }
-if (pexelsErrors.length) {
+if (pexelsErrors.length && PREVIEW) {
+  console.log("\nMEDIA PROBLEMS (these scenes show no footage in the preview):");
+  pexelsErrors.forEach((e, i) => console.log(`  ${i + 1}. ${e}`));
+} else if (pexelsErrors.length) {
   console.log("\nPEXELS ERRORS:");
   pexelsErrors.forEach((e, i) => console.log(`  ${i + 1}. ${e}`));
   fail('fix the scenes listed above: new words in "query"/"photo", or another "stockId"/"photoUrl" from npm run pexels / npm run images (or check your internet), then run the same command again');
@@ -614,7 +620,7 @@ const lines = await readJson(linesPath, {});
 const lineKey = (s) => JSON.stringify([s.say, spec.voice, spec.speed]);
 const finalWav = (s) => path.join(voDir, `${s.id}.wav`);
 const rawWav = (s) => path.join(voDir, `${s.id}.raw.wav`);
-const todo = spec.scenes.filter((s) => flags.has("--force-tts") || !exists(finalWav(s)) || lines[s.id] !== lineKey(s));
+const todo = PREVIEW ? [] : spec.scenes.filter((s) => flags.has("--force-tts") || !exists(finalWav(s)) || lines[s.id] !== lineKey(s));
 console.log(`${spec.scenes.length - todo.length} lines reused, ${todo.length} to record`);
 
 if (todo.length) {
@@ -732,6 +738,12 @@ if (todo.length) {
 
 const durations = {};
 for (const s of spec.scenes) {
+  // preview: the recorded line if it matches, else an estimate from the words
+  if (PREVIEW) {
+    const rec = lines[s.id] === lineKey(s) ? await probeWav(finalWav(s)) : null;
+    durations[s.id] = rec && rec > 0.2 ? rec : Math.max(1.5, s.say.split(/\s+/).length / 2.6 + 0.3);
+    continue;
+  }
   const d = await probeWav(finalWav(s));
   if (!d || d < 0.2) fail(`audio for ${s.id} is empty. Run: npm run make -- ${specArg} --force-tts`);
   durations[s.id] = d;
@@ -767,7 +779,7 @@ function timeWords(text, dur) {
 }
 const captions = {};
 for (const s of spec.scenes) captions[s.id] = timeWords(s.caption || s.say, durations[s.id]);
-await writeFile(
+if (!PREVIEW) await writeFile(
   path.join(ROOT, "src", "captions.ts"),
   "// Generated by scripts/pipeline.mjs - do not edit by hand.\n" +
     "export type CaptionChunk = { text: string; start: number; end: number };\n\n" +
@@ -789,10 +801,25 @@ const KEEP = [
 const resolvedScenes = spec.scenes.map((s) => {
   const durationInFrames = Math.max(1, Math.round((durations[s.id] + TAIL) * spec.fps));
   totalFrames += durationInFrames;
-  const full = { ...s, durationInFrames, vo: `vo/${slug}/${s.id}.wav`, captionId: s.id, captionText: s.caption || s.say };
+  const vo = PREVIEW && !exists(finalWav(s)) ? undefined : `vo/${slug}/${s.id}.wav`;
+  const full = { ...s, durationInFrames, vo, captionId: s.id, captionText: s.caption || s.say };
   return Object.fromEntries(KEEP.filter((k) => full[k] !== undefined && full[k] !== null).map((k) => [k, full[k]]));
 });
 const resolved = { slug, title: spec.title, width: spec.width, height: spec.height, fps: spec.fps, theme: spec.theme, design: spec.design, ...(spec.brand ? { brand: spec.brand } : {}), scenes: resolvedScenes };
+
+// ---- preview: one still picture per scene + contact sheets, nothing final is written
+if (PREVIEW) {
+  const { renderPreview } = await import("../../cli/lib/stills.mjs");
+  const only = (optValue("--scenes") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const pick = only.length
+    ? resolvedScenes.filter((s, i) => only.some((o) => o === s.id || o === String(i + 1) || s.id.startsWith(`${o}-`) || s.id === o.padStart(2, "0")))
+    : resolvedScenes;
+  if (!pick.length) fail(`no scene matches --scenes ${only.join(",")} - use ids like 07-stock or positions like 7`);
+  const report = await renderPreview({ spec: { ...resolved, captions }, scenes: pick, outDir: path.join(outDir, "preview"), stockMap, log: (m) => console.log(m) });
+  console.log(report);
+  process.exit(0);
+}
+
 await writeFile(
   path.join(ROOT, "src", "generated", "spec.ts"),
   "// Generated by scripts/pipeline.mjs - do not edit by hand.\n" +

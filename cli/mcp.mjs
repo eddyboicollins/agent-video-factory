@@ -442,6 +442,31 @@ const TOOLS = [
     },
   },
   {
+    name: "preview_scenes",
+    description:
+      "ONLY IF YOU CAN SEE IMAGES (vision). Before video_make_video: renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final) and returns contact sheets you can look at. Judge every picture: right footage for the sentence? text readable, not cut off, not covered? Fix scenes, preview them again with \"scenes\", then make. Also gives the user links to the pictures. First run takes 1-2 min. Without vision: skip this tool.",
+    inputSchema: {
+      type: "object",
+      properties: { spec: specArg, scenes: str('optional: only these scenes, e.g. "3,7,12" or "07-stock,09-text" (default: all)') },
+      required: ["spec"],
+    },
+    run: async ({ spec, scenes }) => {
+      const args = [specFile(spec), "--preview"];
+      if (scenes) args.push("--scenes", String(scenes).replace(/\s+/g, ""));
+      const r = await runScript("my-video/scripts/pipeline.mjs", args, { timeoutMs: 20 * 60 * 1000 });
+      const start = r.out.indexOf("PREVIEW READY");
+      const text = start >= 0 ? r.out.slice(start) : r.out.split("\n").slice(-25).join("\n");
+      const sheets = [...text.matchAll(/^SHEET \d+: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
+      const MAX = 4; // keep the reply small: more scenes -> ask again with "scenes"
+      const images = sheets
+        .slice(0, MAX)
+        .filter((f) => existsSync(f))
+        .map((f) => ({ type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }));
+      const more = sheets.length > MAX ? `\n(${sheets.length - MAX} more sheet(s) not shown - preview those scenes with "scenes")` : "";
+      return [{ type: "text", text: toToolHints(text) + more + "\nTell the user they can open the SHEET links to see the pictures too." }, ...images];
+    },
+  },
+  {
     name: "find_media",
     description:
       "Step 3 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Runs until all scenes are done - just wait for it. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks.",
@@ -528,6 +553,7 @@ const LABELS = {
   transcribe: ["Transcribe video", { readOnlyHint: true, openWorldHint: true }],
   cut_clip: ["Cut clip", { readOnlyHint: false, openWorldHint: true }],
   ai_image: ["Make AI image", { readOnlyHint: false, openWorldHint: true }],
+  preview_scenes: ["Preview scenes as pictures", { readOnlyHint: true, openWorldHint: true }],
   stop_render: ["Stop render", { readOnlyHint: false, destructiveHint: true }],
   brand_kit: ["Grab brand kit", { readOnlyHint: false, openWorldHint: true }],
   look_at_scene: ["Look at scene", { readOnlyHint: true }],

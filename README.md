@@ -70,6 +70,7 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 | `npm run transcribe -- V7K2Q [--find "words"]` | what is said, with times (captions; optional local Whisper if `@huggingface/transformers` is installed) |
 | `npm run cut -- V7K2Q --from 1:05 --to 1:11 [--aspect 9:16] [--area center\|x,y,w,h]` | a silent clip (max 60 s) -> use as `"clip": "C7K2Q"` in a stock scene. Downloads via [yt-dlp](https://github.com/yt-dlp/yt-dlp), fetched into `tools/bin` on first use. Respect the source's rights. |
 | `npm run ai-image -- "prompt" [--aspect 9:16|16:9]` | an AI image (FLUX.1-schnell on Hugging Face, backup Pollinations; no key) -> `"ai": "A7K2Q"` in a scene |
+| `npm run preview-scenes -- specs/<slug>.json [--scenes 3,7]` | every scene as a still picture before rendering (real media, design, captions; timing estimated, no voice) + contact sheets in `outputs/<slug>/preview/` |
 | `npm run stop` | stops the background render; `make ... --restart` stops it and renders again with the current spec |
 | `npm run watch` | live progress window for people (bar, step, time left); `make` opens it by itself on Windows (`--no-window` to skip) |
 | `npm run verify -- <slug>` | plain-text checks: resolution, duration, audio, loudness, captions, clips |
