@@ -90,7 +90,7 @@ const toToolHints = (text) =>
 
 /** Text + the small picture a script printed as "THUMB: file:///..." (the user sees it, and so does an agent with vision). */
 function withThumb(text) {
-  const m = text.match(/THUMB: file:\/\/\/(\S+)/);
+  const m = text.match(/(?:THUMB|SHEET): file:\/\/\/(\S+)/);
   const f = m && m[1];
   if (!f || !existsSync(f)) return text;
   return [{ type: "text", text }, { type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }];
@@ -475,6 +475,34 @@ const TOOLS = [
     },
   },
   {
+    name: "watch",
+    description:
+      'Only when the user chose a visual review (you passed the vision test): watch any video as pictures before it goes in the video - one frame per shot (when the picture changes), at least one every 3 s, on one sheet with the time of each frame. "video": a cut clip (C7K2Q), a web video (V7K2Q or link; whole video, or from/to), a Pexels id, or a scene id of the spec (what that scene plays). Use it to find the right moment before video_cut_clip, and to check every clip/Pexels pick shows what its sentence says.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        spec: specArg,
+        video: str('what to watch: clip code (C7K2Q), web video code (V7K2Q) or https link, Pexels id (2499611), or a scene id/position of the spec ("07-stock", "7")'),
+        from: str('optional start, e.g. "1:05" (web videos: watch only this part)'),
+        to: str('optional end, e.g. "1:40"'),
+      },
+      required: ["spec", "video"],
+    },
+    run: async ({ spec, video, from, to }) => {
+      const file = specFile(spec);
+      const raw = readRaw(file);
+      if (raw.review !== "visual") {
+        return 'NOT AVAILABLE - watching videos as pictures is for a visual review: the agent passed the vision test and the user chose "visual" (video_new_video review: "visual"). This video is made blind: judge footage from titles, tags and transcripts.';
+      }
+      const v = String(video || "").trim();
+      const isScene = raw.scenes.some((s, i) => s.id === v || String(i + 1) === v || s.id.startsWith(`${v}-`)) && !/^\d{4,}$/.test(v);
+      const args = isScene ? ["--spec", file, "--scene", v] : [v];
+      if (from) args.push("--from", String(from));
+      if (to) args.push("--to", String(to));
+      return withThumb(toToolHints((await runScript("cli/shots.mjs", args, { timeoutMs: 4 * 60 * 1000 })).out));
+    },
+  },
+  {
     name: "ai_image",
     description:
       'Makes an AI image (FLUX, no key; about 15-45 s) shaped for this video and returns its CODE (like A7K2Q). Then video_update_scene with {"ai": "<CODE>"} on a stock or photo scene. Use it ONLY for things that don\'t exist for real: concepts, metaphors, "imagine if...", a mood. Real people, places, products, events: real photos or web clips instead. Write a vivid prompt: subject, setting, light, style ("cinematic", "photorealistic", "illustration").',
@@ -503,6 +531,12 @@ const TOOLS = [
     },
     run: async ({ spec, scenes }) => {
       const args = [specFile(spec), "--preview"];
+      // visual review: also watch each scene's video, frame by frame (not just one still)
+      try {
+        if (readRaw(specFile(spec)).review === "visual") args.push("--watch");
+      } catch {
+        /* spec unreadable: the pipeline says why */
+      }
       if (scenes) args.push("--scenes", String(scenes).replace(/\s+/g, ""));
       const r = await runScript("my-video/scripts/pipeline.mjs", args, { timeoutMs: 20 * 60 * 1000 });
       // remember which scenes were looked at (in their current state) - a "visual" video renders only those
@@ -518,11 +552,12 @@ const TOOLS = [
       const text = start >= 0 ? r.out.slice(start) : r.out.split("\n").slice(-25).join("\n");
       const sheets = [...text.matchAll(/^SHEET \d+: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
       const MAX = 4; // keep the reply small: more scenes -> ask again with "scenes"
-      const images = sheets
-        .slice(0, MAX)
+      const footage = [...text.matchAll(/^FOOTAGE \d+ .*?: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
+      const images = [...sheets.slice(0, MAX), ...footage.slice(0, MAX)]
         .filter((f) => existsSync(f))
         .map((f) => ({ type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }));
-      const more = sheets.length > MAX ? `\n(${sheets.length - MAX} more sheet(s) not shown - preview those scenes with "scenes")` : "";
+      const more =
+        sheets.length > MAX || footage.length > MAX ? `\n(more sheets than shown here - preview the remaining scenes with "scenes")` : "";
       return [{ type: "text", text: toToolHints(text) + more + "\nTell the user they can open the SHEET links to see the pictures too." }, ...images];
     },
   },
@@ -626,6 +661,7 @@ const LABELS = {
   search_web_videos: ["Search web videos", { readOnlyHint: true, openWorldHint: true }],
   transcribe: ["Transcribe video", { readOnlyHint: true, openWorldHint: true }],
   cut_clip: ["Cut clip", { readOnlyHint: false, openWorldHint: true }],
+  watch: ["Watch video as pictures", { readOnlyHint: true, openWorldHint: true }],
   ai_image: ["Make AI image", { readOnlyHint: false, openWorldHint: true }],
   preview_scenes: ["Preview scenes as pictures", { readOnlyHint: true, openWorldHint: true }],
   vision_test: ["Vision test", { readOnlyHint: true }],

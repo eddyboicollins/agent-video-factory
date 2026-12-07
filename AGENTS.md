@@ -20,6 +20,7 @@ commands and instead of editing the JSON file - same steps, safer:
 | look & design | `video_update_video` (look, accent, design, title) |
 | 3. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
 | real footage from the web | `video_search_web_videos` (YouTube, TikTok, X, Facebook, Instagram -> CODE like `V7K2Q`) -> `video_transcribe` (what is said, with times; `find` jumps to words) -> `video_cut_clip` (from-to, optional crop `area` -> CODE like `C7K2Q`) -> `video_update_scene` with `{"clip": "C7K2Q"}` |
+| watch a video (visual review only) | `video_watch` - any video as pictures: a web video (whole, or from/to), a cut clip, a Pexels id, or a scene - one frame per shot with its time. Find the right moment before cutting; check each pick shows what its sentence says |
 | AI image (only for things that don't exist for real) | `video_ai_image` (prompt -> CODE like `A7K2Q`, ~15-45 s) -> `video_update_scene` with `{"ai": "A7K2Q"}` |
 | 4. check | `video_check` until SPEC OK |
 | 5. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
@@ -137,7 +138,8 @@ What keeps the engine working (please keep these):
    It ends with `ASSETS DONE` -> go to step 6. A `CHECK` you judged fine can stay.
    To search one scene again: change its words and delete its `stockId`/`photoUrl`, then run assets.
 5b. **Look before you render - required when the user chose `visual`.** `npm run preview-scenes -- specs/<slug>.json` (tool: `video_preview_scenes`)
-   renders every scene as a still picture with its real media, design and captions, and contact sheets of 12 scenes
+   renders every scene as a still picture with its real media, design and captions, and contact sheets of 12 scenes;
+   with a visual review it also returns FOOTAGE sheets: each scene's video frame by frame (one row per scene) while it plays
    (timing estimated, no voice, nothing final). Check each: right footage for the sentence? text readable, not cut off,
    not covered by captions? Fix, then preview just those scenes again (`--scenes 3,7`). Tell the user the SHEET links so
    they can look too. `video_make_video` refuses to start while a scene hasn't been looked at since it changed. Blind? Skip this step.

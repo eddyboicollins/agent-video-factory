@@ -26,6 +26,7 @@
     "webvideos": "node cli/webvideos.mjs",
     "transcribe": "node cli/transcribe.mjs",
     "cut": "node cli/cut.mjs",
+    "shots": "node cli/shots.mjs",
     "ai-image": "node cli/aiimage.mjs",
     "preview-scenes": "node my-video/scripts/pipeline.mjs --preview",
     "watch": "node cli/watch.mjs",

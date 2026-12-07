@@ -896,6 +896,38 @@ if (PREVIEW) {
   if (!pick.length) fail(`no scene matches --scenes ${only.join(",")} - use ids like 07-stock or positions like 7`);
   const report = await renderPreview({ spec: { ...resolved, captions }, scenes: pick, outDir: path.join(outDir, "preview"), stockMap, log: (m) => console.log(m) });
   console.log(report);
+  // --watch (visual review): what each scene's VIDEO shows while it plays - one frame per shot, a row per scene
+  if (flags.has("--watch")) {
+    const { extractShots, contactSheet, clockT } = await import("../../cli/lib/shots.mjs");
+    const rows = [];
+    for (const s of pick) {
+      if (!s.src || !/\.(mp4|mov|webm|m4v|mkv)$/i.test(s.src)) continue;
+      const n = resolvedScenes.indexOf(s) + 1;
+      const need = s.durationInFrames / spec.fps;
+      const rate = s.mediaSeconds && need > s.mediaSeconds ? Math.max(0.5, s.mediaSeconds / need) : 1;
+      const from = (s.startFrom || 0) / spec.fps;
+      const frames = await extractShots({
+        input: path.join(ROOT, "public", s.src),
+        from,
+        to: from + need * rate,
+        max: 6,
+        every: Math.max(1.5, (need * rate) / 5),
+        outDir: path.join(outDir, "preview", "watch", s.id),
+        height: 270,
+      });
+      if (frames.length) rows.push({ n, s, frames });
+    }
+    const per = 6; // scenes per footage sheet, one row each
+    for (let k = 0; k * per < rows.length; k++) {
+      const part = rows.slice(k * per, k * per + per);
+      const cells = part.flatMap((r) => [...r.frames.map((f) => ({ file: f.file, text: `#${r.n} ${clockT(f.t)}` })), ...Array.from({ length: 6 - r.frames.length }, () => ({ file: null, text: "" }))]);
+      const out = path.join(outDir, "preview", `footage-${k + 1}.jpg`);
+      if (await contactSheet(cells, out, spec.height > spec.width ? { cols: 6, tileW: 162, tileH: 288 } : { cols: 6, tileW: 256, tileH: 144 })) {
+        console.log(`FOOTAGE ${k + 1} (scenes ${part.map((r) => `#${r.n}`).join(" ")} - one row each: what its video shows while it plays): file:///${out.replace(/\\/g, "/")}`);
+      }
+    }
+    if (rows.length) console.log("Each FOOTAGE row is one scene's video, frame by frame: right person/place/moment for its sentence? no logos, black or unrelated shots? Fix with another clip, Pexels id or moment.");
+  }
   process.exit(0);
 }
 

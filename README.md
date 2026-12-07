@@ -68,6 +68,7 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 | `npm run status` | % done + time left of the video being made, or its link when done |
 | `npm run webvideos -- "words" [--site youtube\|tiktok\|x\|facebook\|instagram]` | real web videos with a CODE each (or a CODE/link: its details) |
 | `npm run transcribe -- V7K2Q [--find "words"]` | what is said, with times (captions; optional local Whisper if `@huggingface/transformers` is installed) |
+| `npm run shots -- <C7K2Q|V7K2Q|link|pexels id|file> [--from 1:05 --to 1:40]` | watch a video as pictures: one frame per shot, on a sheet with times (for agents that can see) |
 | `npm run cut -- V7K2Q --from 1:05 --to 1:11 [--aspect 9:16] [--area center\|x,y,w,h]` | a silent clip (max 60 s) -> use as `"clip": "C7K2Q"` in a stock scene. Downloads via [yt-dlp](https://github.com/yt-dlp/yt-dlp), fetched into `tools/bin` on first use. Respect the source's rights. |
 | `npm run ai-image -- "prompt" [--aspect 9:16|16:9]` | an AI image (FLUX.1-schnell on Hugging Face, backup Pollinations; no key) -> `"ai": "A7K2Q"` in a scene |
 | `npm run preview-scenes -- specs/<slug>.json [--scenes 3,7]` | every scene as a still picture before rendering (real media, design, captions; timing estimated, no voice) + contact sheets in `outputs/<slug>/preview/` |
