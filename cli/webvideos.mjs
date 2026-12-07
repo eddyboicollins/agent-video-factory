@@ -26,7 +26,7 @@ try {
     const subs = Object.keys(j.subtitles || {}).filter((k) => k !== "live_chat");
     const auto = Object.keys(j.automatic_captions || {}).filter((k) => /^(en|fr|es|de|ar|pt|it)(-|$)/.test(k));
     saveVideos([{ url: v.url, title: j.title, duration: j.duration, uploader: j.uploader || j.channel, site: j.extractor_key }]);
-    console.log(`${v.code} "${j.title}"`);
+    console.log(`${v.code} "${j.title}"\n  ${v.url}`);
     console.log(`  by ${j.uploader || j.channel || "?"} | ${j.extractor_key} | ${j.duration ? clock(j.duration) : "?"} | ${j.width || "?"}x${j.height || "?"} | ${num(j.view_count)} views | ${j.upload_date || ""}`);
     console.log(`  captions: ${subs.length ? subs.join(", ") : "none"}${auto.length ? ` | auto: ${auto.slice(0, 6).join(", ")}` : ""}`);
     if (j.description) console.log(`  about: ${j.description.replace(/\s+/g, " ").slice(0, 300)}`);
@@ -68,7 +68,7 @@ try {
   console.log(`${list.length} ${SITES[site]} videos for "${query}":\n`);
   list.forEach((v, i) => {
     const meta = [v.duration ? clock(v.duration) : null, v.uploader, v.views ? `${num(v.views)} views` : null].filter(Boolean).join(" | ");
-    console.log(`${i + 1}. ${v.code} "${String(v.title || "").slice(0, 90)}"${meta ? `\n   ${meta}` : ""}`);
+    console.log(`${i + 1}. ${v.code} "${String(v.title || "").slice(0, 90)}"${meta ? `\n   ${meta}` : ""}\n   ${v.url}`);
   });
   console.log("\nUse the CODE (e.g. " + list[0].code + "), never copy links by hand:");
   console.log(`  npm run transcribe -- ${list[0].code}   (what is said, with times - find the moment you need)`);

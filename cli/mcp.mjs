@@ -87,6 +87,14 @@ const toToolHints = (text) =>
     .replace(/npm run ai-image -- /g, "video_ai_image ")
     .replace(/"clip" on a stock scene/g, '"clip" with video_update_scene on a stock scene');
 
+/** Text + the small picture a script printed as "THUMB: file:///..." (the user sees it, and so does an agent with vision). */
+function withThumb(text) {
+  const m = text.match(/THUMB: file:\/\/\/(\S+)/);
+  const f = m && m[1];
+  if (!f || !existsSync(f)) return text;
+  return [{ type: "text", text }, { type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }];
+}
+
 function specFile(spec) {
   const p = resolveSpecPath(String(spec || "")) || resolveSpecPath(path.join("specs", `${String(spec || "").replace(/\.json$/, "")}.json`));
   if (!p) throw new Error(`spec "${spec}" not found. Start one with video_new_video. Specs: ${listSpecs().join(", ") || "none"}`);
@@ -255,7 +263,7 @@ const TOOLS = [
         else {
           try {
             const d = await downloadImage(url, path.join(ROOT, "my-video", ".tmp", `check-${raw.scenes[i].id}`));
-            photoNote = d.width < 640 ? `photo OK but small (${d.width}x${d.height}) - it will look soft; a bigger one is better.` : `photo checked: real image, ${d.width}x${d.height}.`;
+            photoNote = (d.width < 640 ? `photo OK but small (${d.width}x${d.height}) - it will look soft; a bigger one is better.` : `photo checked: real image, ${d.width}x${d.height}.`) + `\nphoto: ${url}`;
           } catch (e) {
             photoNote = bad(`does not download as an image (${e.message})`);
           }
@@ -272,7 +280,8 @@ const TOOLS = [
           if (raw.scenes[i].type === "photo") raw.scenes[i].type = "stock";
           delete raw.scenes[i].stockId;
           delete raw.scenes[i].photoUrl;
-          photoNote = `clip set: ${c.duration}s of "${String(c.title).slice(0, 60)}".`;
+          const at = /youtu\.?be/.test(c.url) ? `${c.url}${c.url.includes("?") ? "&" : "?"}t=${Math.floor(c.from || 0)}s` : c.url;
+          photoNote = `clip set: ${c.duration}s of "${String(c.title).slice(0, 60)}" (${c.uploader || c.site || "web"})\nsource: ${at}`;
         }
       }
       writeRaw(file, raw);
@@ -420,7 +429,8 @@ const TOOLS = [
       const shape = raw.aspect === "16:9" || raw.aspect === "9:16" ? raw.aspect : Number(raw.width) > Number(raw.height) ? "16:9" : "9:16";
       const args = [video, "--from", String(from), "--to", String(to), "--aspect", shape];
       if (area) args.push("--area", area);
-      return toToolHints((await runScript("cli/cut.mjs", args, { timeoutMs: 5 * 60 * 1000 })).out);
+      const text = toToolHints((await runScript("cli/cut.mjs", args, { timeoutMs: 5 * 60 * 1000 })).out);
+      return withThumb(text);
     },
   },
   {
@@ -438,7 +448,7 @@ const TOOLS = [
     run: async ({ spec, prompt }) => {
       const raw = readRaw(specFile(spec));
       const shape = raw.aspect === "16:9" || raw.aspect === "9:16" ? raw.aspect : Number(raw.width) > Number(raw.height) ? "16:9" : "9:16";
-      return toToolHints((await runScript("cli/aiimage.mjs", [prompt, "--aspect", shape], { timeoutMs: 6 * 60 * 1000 })).out);
+      return withThumb(toToolHints((await runScript("cli/aiimage.mjs", [prompt, "--aspect", shape], { timeoutMs: 6 * 60 * 1000 })).out));
     },
   },
   {

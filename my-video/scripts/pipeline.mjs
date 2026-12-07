@@ -435,7 +435,7 @@ function applyPhoto(scene, p, label, why) {
   mediaReport[scene.id] = {
     kind: "photo",
     pick: { photoUrl: p.image },
-    line: `photo ${p.width}x${p.height} | ${p.source} | licence: ${p.free ? p.license : "unknown"} | "${String(p.title || "").slice(0, 90)}"`,
+    line: `photo ${p.width}x${p.height} | ${p.source} | licence: ${p.free ? p.license : "unknown"} | "${String(p.title || "").slice(0, 90)}"\n   link: ${p.page || p.image}`,
     match: matchOf(p, scene),
     width: p.width,
     why,
@@ -584,7 +584,7 @@ for (const [i, scene] of stockScenes.entries()) {
     mediaReport[scene.id] = {
       kind: "pexels",
       pick: { stockId: Number(rec.id) },
-      line: `Pexels video ${rec.id} | ${rec.duration ?? "?"}s | ${rec.width ?? "?"}x${rec.height ?? "?"} ${rec.orientation || ""} | "${String(rec.title || "").slice(0, 70)}" | tags: ${(rec.tags || []).slice(0, 8).join(", ")}`,
+      line: `Pexels video ${rec.id} | ${rec.duration ?? "?"}s | ${rec.width ?? "?"}x${rec.height ?? "?"} ${rec.orientation || ""} | "${String(rec.title || "").slice(0, 70)}" | tags: ${(rec.tags || []).slice(0, 8).join(", ")}\n   link: ${rec.pageUrl || `https://www.pexels.com/video/${rec.id}/`}`,
       match: m,
       duration: rec.duration,
       searched: usedQuery !== scene.query ? usedQuery : null,

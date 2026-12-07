@@ -32,6 +32,9 @@ res.forEach((r, i) => {
   console.log(`${i + 1}. ${r.code}  "${String(r.title || "").slice(0, 90)}"`);
   console.log(`   ${w ?? "?"}x${h ?? "?"} ${shape} | ${r.source} | licence: ${r.free ? r.license : "unknown (web - check before publishing)"}${w && w < 1000 ? " | SMALL: will look soft" : ""}`);
   if (r.description) console.log(`   about: ${r.description.replace(/\s+/g, " ").slice(0, 160)}`);
+  // links for the person to look at (the agent still uses the CODE)
+  if (r.page) console.log(`   page:  ${r.page}`);
+  console.log(`   image: ${r.image}`);
 });
 console.log(`\nto use one: set "type": "photo", "photo": "what it shows", "photoUrl": "${res[0].code}" (the code of the one you chose).`);
 console.log(`Prefer: big (1000px+), free licence, title/description that names exactly your subject. Avoid maps, logos, diagrams unless wanted.`);

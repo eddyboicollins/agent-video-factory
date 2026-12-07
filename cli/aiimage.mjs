@@ -16,6 +16,19 @@ const t = Date.now();
 try {
   const r = await makeAiImage(prompt, aspect, (m) => process.stderr.write(m + "\n"));
   console.log(`AI IMAGE ${r.code}: "${r.prompt.slice(0, 100)}" - ${r.source}${r.width ? `, ${r.width}x${r.height}` : ""} (${((Date.now() - t) / 1000).toFixed(0)}s)`);
+  {
+    const { AI_DIR } = await import("./lib/aiimage.mjs");
+    const { ffmpegPath } = await import("./lib/paths.mjs");
+    const { run } = await import("./lib/run.mjs");
+    const { existsSync } = await import("node:fs");
+    const path = (await import("node:path")).default;
+    const full = path.join(AI_DIR, r.file);
+    const thumb = path.join(AI_DIR, `${r.code}.thumb.jpg`);
+    await run(ffmpegPath(), ["-v", "error", "-y", "-i", full, "-vf", "scale='min(480,iw)':-2", "-q:v", "5", thumb], { capture: true, allowFail: true });
+    const fileUrl = (p) => "file:///" + p.replace(/\\/g, "/");
+    console.log(`  image file: ${fileUrl(full)}`);
+    if (existsSync(thumb)) console.log(`  THUMB: ${fileUrl(thumb)}`);
+  }
   if (r.source === "Pollinations") console.log("(backup used: smaller and watermarked. FLUX is busy or its free daily quota is used up - it resets daily; the user can set HF_TOKEN for more.)");
   console.log(`Use it: set "ai": "${r.code}" on a stock or photo scene (it is shown as a still with slow movement).`);
 } catch (e) {

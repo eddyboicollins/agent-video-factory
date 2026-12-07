@@ -107,8 +107,17 @@ try {
     duration: Number(dur.toFixed(2)),
     savedAt: Date.now(),
   });
+  // a still from the middle of the clip, so the user (and an agent that can see) knows what was cut
+  const thumb = path.join(CLIPS_DIR, `${code}.jpg`);
+  await run(ffmpegPath(), ["-v", "error", "-y", "-ss", String(Math.max(0, dur / 2)), "-i", out, "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "5", thumb], { capture: true, allowFail: true });
+  // the source opened at the exact moment (YouTube understands t=; other sites get the plain link)
+  const at = /youtu\.?be/.test(v.url) ? `${v.url}${v.url.includes("?") ? "&" : "?"}t=${Math.floor(from)}s` : v.url;
+  const fileUrl = (p) => "file:///" + p.replace(/\\/g, "/");
   console.log(`CLIP ${code}: ${clock(from)}-${clock(to)} of "${j.title || v.title}" (${j.uploader || j.channel || j.extractor_key})`);
   console.log(`  ${dur.toFixed(1)} s | ${ow}x${oh}${area !== "full" ? ` | cropped: ${area}` : ""} | silent (the voice-over plays over it)`);
+  console.log(`  source at this moment: ${at}`);
+  console.log(`  clip file: ${fileUrl(out)}`);
+  if (existsSync(thumb)) console.log(`  THUMB: ${fileUrl(thumb)}`);
   console.log(`\nUse it: set "clip": "${code}" on a stock scene (or an html/block scene to show it behind the design).`);
   console.log(`  The scene's sentence should take about ${Math.max(1, Math.round(dur))} s or less to say - the clip holds its last frame after that.`);
 } catch (e) {
