@@ -15,7 +15,7 @@
  * Re-running is cheap: unchanged lines and downloaded clips are reused.
  */
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { existsSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -620,6 +620,41 @@ console.log(`${spec.scenes.length - todo.length} lines reused, ${todo.length} to
 if (todo.length) {
   const browser = findBrowser();
   if (!browser) fail("no browser for TTS. Run: npm install   (it downloads one automatically), then run the same command again");
+  // One voice recorder at a time on this PC: every snipsound run uses the same browser profile (it holds the
+  // downloaded voice model), and Chrome allows only one browser per profile - two at once both fail every line.
+  // Videos made at the same time take turns here (a few seconds per line).
+  const ttsLock = path.join(ROOT, ".tmp", "tts.lock");
+  const lockOwner = () => {
+    try {
+      const [pid, at] = readFileSync(ttsLock, "utf8").split(/\s+/).map(Number);
+      let alive = false;
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch (e) {
+        alive = e.code === "EPERM";
+      }
+      // a lock older than 20 min belongs to a stuck run: ignore it
+      return alive && Date.now() - at < 20 * 60 * 1000 && pid !== process.pid ? pid : 0;
+    } catch {
+      return 0;
+    }
+  };
+  for (let waited = 0; lockOwner(); waited++) {
+    if (waited === 0) console.log("another video is recording its voice - waiting for it to finish (one at a time)");
+    progress.set("voice", 0, "waiting for another video's voice to finish");
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  mkdirSync(path.dirname(ttsLock), { recursive: true });
+  writeFileSync(ttsLock, `${process.pid} ${Date.now()}`);
+  const releaseTts = () => {
+    try {
+      if (readFileSync(ttsLock, "utf8").startsWith(`${process.pid} `)) rmSync(ttsLock, { force: true });
+    } catch {
+      /* already gone */
+    }
+  };
+  process.on("exit", releaseTts);
   for (let attempt = 1; attempt <= 2; attempt++) {
     const pending = todo.filter((s) => !exists(rawWav(s)) || attempt === 1);
     if (!pending.length) break;
@@ -639,6 +674,7 @@ if (todo.length) {
     });
     if (todo.every((s) => exists(rawWav(s)))) break;
   }
+  releaseTts(); // the next video may record now
   const missing = todo.filter((s) => !exists(rawWav(s)));
   if (missing.length) {
     fail(`TTS failed for: ${missing.map((s) => s.id).join(", ")}. Check internet, then run the same command again (finished lines are kept)`);
