@@ -35,7 +35,8 @@
     "frame": "node cli/frame.mjs",
     "swap": "node cli/swap.mjs",
     "studio": "npm --workspace my-video run dev",
-    "lint": "npm --workspace my-video run lint"
+    "lint": "npm --workspace my-video run lint",
+    "vision-test": "node cli/visiontest.mjs"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",

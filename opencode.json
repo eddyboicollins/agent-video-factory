@@ -1,17 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "video",
-  "mcp": {
-    "servers": {
-      "video": {
-        "type": "local",
-        "command": ["node", "cli/mcp.mjs"],
-        "cwd": ".",
-        "codemode": false,
-        "protocol": "legacy"
-      }
-    }
-  },
   "agents": {
     "video": {
       "description": "Makes narrated videos with this repo's video tools (Pexels, real photos, web clips, design screens, voice, captions). Free to use its own tools and judgment; only the video engine and destructive commands are guarded.",

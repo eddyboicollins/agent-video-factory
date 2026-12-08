@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// npm run new -- "topic" [--subject "GTA 6"] [--for youtube|shorts|tiktok|reels|instagram] [--aspect 9:16|16:9] [--seconds 60 | 180-240 | 3-4m] [--slug my-slug] [--force]
+// npm run new -- "topic" [--subject "GTA 6"] [--for youtube|shorts|tiktok|reels|instagram] [--aspect 9:16|16:9] [--seconds 60 | 180-240 | 3-4m] [--slug my-slug] [--force] --vision <CODE|none> [--review visual|blind] [--asked "the user's picks"]
 // Writes specs/<slug>.json with the right number of scenes and the right rhythm.
 // The agent only replaces every "WRITE ..." value with real content.
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { SPECS, WORKSPACE } from "./lib/paths.mjs";
 import { LOOKS, pickDesignFor } from "./lib/spec.mjs";
+import { checkVision } from "./lib/vision.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (name, def) => {
   const i = argv.indexOf(name);
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def;
 };
-const valueFlags = new Set(["--aspect", "--seconds", "--slug", "--for", "--subject", "--facts"]);
+const valueFlags = new Set(["--aspect", "--seconds", "--slug", "--for", "--subject", "--facts", "--vision", "--review", "--asked"]);
 const topic = argv.filter((a, i) => !a.startsWith("--") && !valueFlags.has(argv[i - 1])).join(" ").trim();
 if (!topic) {
   console.log('usage: npm run new -- "your topic" --for youtube --seconds 210   (or --for shorts / tiktok / reels, or --aspect 9:16|16:9)');
@@ -24,6 +25,27 @@ const platform = String(opt("--for", "")).toLowerCase();
 const subject = String(opt("--subject", "")).trim();
 // what the agent found with web search (dates, numbers, names) - required by check for news-type videos
 const facts = String(opt("--facts", "")).trim();
+const brief = String(opt("--asked", "")).trim();
+
+// can this agent see? proven by reading the code from npm run vision-test, never assumed
+const sight = checkVision(opt("--vision", ""));
+if (sight === "untested" || !argv.includes("--vision")) {
+  console.log("NOT CREATED - run the vision test first (it tests YOU, the agent - don't ask the user):");
+  console.log("  npm run vision-test");
+  console.log("Open the picture it names with your file-reading tool, then run this again with --vision <the 4 characters> (or --vision none if you can't see it).");
+  process.exit(1);
+}
+const reviewArg = String(opt("--review", "")).toLowerCase();
+if (sight === "seen" && reviewArg !== "visual" && reviewArg !== "blind") {
+  console.log("NOT CREATED - you CAN see images, so the user decides how careful this video is.");
+  console.log("Ask in your question round (clickable options):");
+  console.log('  "Should I look at every scene as a picture before rendering? Slower and more tokens, but catches wrong footage and bad text."');
+  console.log('  - "Yes, check every scene (recommended)"  - "No, go blind (faster)"');
+  console.log("Then run this again with --review visual or --review blind (what the user picked).");
+  process.exit(1);
+}
+const review = sight === "seen" ? reviewArg : "blind";
+if (sight === "blind" && String(opt("--vision", "")).toLowerCase() !== "none") console.log("(that code doesn't match the picture - treating this as no vision: review blind)");
 const VERTICAL = ["shorts", "short", "yt-shorts", "tiktok", "reels", "reel", "instagram", "ig", "story", "stories", "snapchat", "vertical"];
 const HORIZONTAL = ["youtube", "yt", "video", "horizontal", "landscape", "web", "linkedin", "twitter", "x"];
 let aspect = opt("--aspect", "") === "16:9" ? "16:9" : opt("--aspect", "") === "9:16" ? "9:16" : "";
@@ -146,6 +168,9 @@ const spec = {
   seconds,
   ...(subject ? { subject } : {}),
   ...(facts ? { facts } : {}),
+  ...(brief ? { brief } : {}),
+  vision: sight === "seen",
+  review,
   look,
   design,
   voice: "af_heart",
@@ -167,4 +192,5 @@ if (count > 30) {
 }
 console.log(`  2. npm run check -- ${rel}     (fix every SPEC ERRORS line; npm run scenes -- ${rel} lists all scenes)`);
 console.log(`  3. npm run assets -- ${rel}    (about a minute per run; run it again until it says ASSETS DONE)`);
-console.log(`  4. npm run make -- ${rel}      (returns at once; tell the user and stop)`);
+if (review === "visual") console.log(`  4. npm run preview-scenes -- ${rel}   (REVIEW: visual - open every SHEET/FOOTAGE picture with your file-reading tool, fix wrong clips, preview those again with --scenes 3,7; make refuses scenes nobody looked at)`);
+console.log(`  ${review === "visual" ? 5 : 4}. npm run make -- ${rel}      (returns at once; tell the user and stop)`);

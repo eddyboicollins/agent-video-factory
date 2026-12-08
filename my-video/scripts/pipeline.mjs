@@ -43,6 +43,7 @@ import { notify } from "../../cli/lib/notify.mjs";
 import { renderJob, stopRender } from "../../cli/lib/render-job.mjs";
 import { resolveClip } from "../../cli/lib/webvideo.mjs";
 import { aiCode, makeAiImage, resolveAi } from "../../cli/lib/aiimage.mjs";
+import { markSeen, unseenScenes } from "../../cli/lib/vision.mjs";
 // "ai": a CODE, or a prompt already made into an image earlier
 const resolveAiFor = (scene) => resolveAi(scene.ai) || resolveAi(aiCode(scene.ai, spec.height > spec.width ? "9:16" : "16:9"));
 
@@ -101,6 +102,15 @@ if (!WORKER && !ASSETS && !PREVIEW && loaded.spec.scenes.some((s) => s.type === 
 }
 const spec = loaded.spec;
 const slug = spec.slug;
+// the spec as written (scenes exactly as the agent left them) - the visual review tracks these
+const rawSpec = (() => {
+  try {
+    return JSON.parse(readFileSync(loaded.path, "utf8").replace(/^﻿/, ""));
+  } catch {
+    return {};
+  }
+})();
+const VISUAL = rawSpec.review === "visual";
 console.log(`${spec.title} - ${spec.width}x${spec.height} - ${spec.scenes.length} scenes - voice ${spec.voice}`);
 
 // every footage scene must have a checked pick (npm run assets) before rendering
@@ -142,6 +152,19 @@ const useKokoro = isKokoroVoice(spec.voice) && exists(path.join(WORKSPACE, "node
   // Agents that wait on a long-running shell keep polling it; with nothing left
   // running in their shell they reply and stop. A desktop notification brings the link.
   if (!WORKER && !ASSETS && !PREVIEW && !flags.has("--foreground") && !flags.has("--no-render")) {
+    // the user chose a visual review: every scene must have been looked at (preview) since it last changed
+    if (VISUAL) {
+      const left = unseenScenes(slug, rawSpec.scenes || []);
+      if (left.length) {
+        const rel = path.relative(WORKSPACE, loaded.path).split(path.sep).join("/");
+        console.log(`
+NOT STARTED - the user chose to have every scene looked at before rendering, and ${left.length} scene(s) were not previewed since they last changed:`);
+        console.log(left.slice(0, 40).join(", ") + (left.length > 40 ? ", ..." : ""));
+        console.log(`Run: npm run preview-scenes -- ${rel} --scenes ${left.slice(0, 40).join(",")}`);
+        console.log("Open every SHEET and FOOTAGE picture it prints with your file-reading tool, fix what is wrong, then make again.");
+        process.exit(1);
+      }
+    }
     const progFile = path.join(outDir, "progress.json");
     const job = renderJob(outDir);
     if (job.running && flags.has("--restart")) {
@@ -897,7 +920,7 @@ if (PREVIEW) {
   const report = await renderPreview({ spec: { ...resolved, captions }, scenes: pick, outDir: path.join(outDir, "preview"), stockMap, log: (m) => console.log(m) });
   console.log(report);
   // --watch (visual review): what each scene's VIDEO shows while it plays - one frame per shot, a row per scene
-  if (flags.has("--watch")) {
+  if (flags.has("--watch") || VISUAL) {
     const { extractShots, contactSheet, clockT } = await import("../../cli/lib/shots.mjs");
     const rows = [];
     for (const s of pick) {
@@ -928,6 +951,14 @@ if (PREVIEW) {
     }
     if (rows.length) console.log("Each FOOTAGE row is one scene's video, frame by frame: right person/place/moment for its sentence? no logos, black or unrelated shots? Fix with another clip, Pexels id or moment.");
   }
+  // remember which scenes were looked at (in their current state) - a "visual" video renders only those
+  try {
+    const shown = new Set([...String(report).matchAll(/^#\d+ (\S+) \| (?!PREVIEW FAILED)/gm)].map((m) => m[1]));
+    markSeen(slug, (rawSpec.scenes || []).filter((x) => shown.has(x.id)));
+  } catch {
+    /* bookkeeping only */
+  }
+  if (VISUAL) console.log("REVIEW: visual - open every SHEET and FOOTAGE picture above with your file-reading tool and judge each scene before npm run make.");
   process.exit(0);
 }
 

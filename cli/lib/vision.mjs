@@ -100,12 +100,15 @@ const save = (s) => {
   writeFileSync(STATE, JSON.stringify(s));
 };
 
-/** New test: returns { code, png } and remembers the code for 3 hours. */
+// only a hash of each code is stored, so reading the state file gives nothing away
+const codeHash = (c) => createHash("sha256").update(`vision:${c}`).digest("hex").slice(0, 16);
+
+/** New test: returns { code, png } and remembers (a hash of) the code for 3 hours. */
 export function newVisionTest() {
   let code = "";
   for (let i = 0; i < 4; i++) code += CHARS[Math.floor(Math.random() * CHARS.length)];
   const s = load();
-  s.tests = [...(s.tests || []).filter((t) => Date.now() - t.at < 3 * 3600e3), { code, at: Date.now() }].slice(-20);
+  s.tests = [...(s.tests || []).filter((t) => Date.now() - t.at < 3 * 3600e3), { hash: codeHash(code), at: Date.now() }].slice(-20);
   save(s);
   return { code, png: codePng(code) };
 }
@@ -115,7 +118,7 @@ export function checkVision(answer) {
   const tests = (load().tests || []).filter((t) => Date.now() - t.at < 3 * 3600e3);
   if (!tests.length) return "untested";
   const a = String(answer || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return a.length === 4 && tests.some((t) => t.code === a) ? "seen" : "blind";
+  return a.length === 4 && tests.some((t) => t.hash === codeHash(a)) ? "seen" : "blind";
 }
 
 // ---- which scenes were looked at since they last changed (visual review)

@@ -54,10 +54,13 @@ What keeps the engine working (please keep these):
 
 ## Steps
 
-0. **Vision test first** (`video_vision_test`): it shows a tiny picture with a 4-character code. Read it and pass it as `vision` to
-   `video_new_video`; no picture or can't read it -> `"none"` (fine: the video is made from text alone, nothing slows down).
+0. **Vision test first** - `npm run vision-test` (or the `video_vision_test` tool). It tests **YOU, the agent**, not the user:
+   it writes a tiny picture with a 4-character code and prints its path. Open that picture with **your own file-reading tool**
+   and read the code. **Never ask the user whether they (or you) can see images** - the picture answers that.
+   Pass what you read to `npm run new` as `--vision K3XA` (tool: `vision`); no picture reached you or you can't read it ->
+   `--vision none` (fine: the video is made from text alone, nothing slows down). `npm run new` refuses to start without it.
    If you CAN see, add one question to your round: *"Should I look at every scene as a picture before rendering? Slower and more
-   tokens, but catches wrong footage and bad text."* -> pass the user's pick as `review`: `"visual"` or `"blind"`.
+   tokens, but catches wrong footage and bad text."* -> pass the user's pick as `--review visual` or `--review blind` (tool: `review`).
    **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
    clickable options; in opencode it is `question`). One round, 2-4 short questions, each with 2-4 options and your
    recommended pick first. Ask what changes the video: the angle/hook (2-3 concrete angles for THIS topic), length and
@@ -71,13 +74,14 @@ What keeps the engine working (please keep these):
    - The request already says everything -> still ask once: show your plan as options ("Go with this plan" / "Change angle" / "Change length").
 1. Create the spec. Say where it goes and how long, the way the user said it:
    ```
-   npm run new -- "dogs" --for youtube --seconds 3-4m
-   npm run new -- "best GTA 6 secrets" --subject "GTA 6" --for youtube --seconds 3-4m --facts "what your web search found: dates, numbers, names, sources"
+   npm run new -- "dogs" --for youtube --seconds 3-4m --vision none --asked "angle: funny | length: 3 min | tone: playful"
+   npm run new -- "best GTA 6 secrets" --subject "GTA 6" --for youtube --seconds 3-4m --facts "what your web search found: dates, numbers, names, sources" --vision K3XA --review visual --asked "the user's picks"
    ```
    - `--for`: `youtube` (16:9), or `shorts` / `tiktok` / `reels` / `instagram` (9:16). Not said? Ask, or use 16:9 for YouTube-style videos.
    - `--seconds`: `45`, `90`, `1:30`, `180-240` or `3-4m` (a range uses the middle). Not said? 60 for vertical, 180 for YouTube.
    - `--facts "..."`: what your web search found (dates, numbers, names, where from). **Required** for news, recent events, people,
      products and games - `check` blocks those videos without it. Write the sentences from these facts only.
+   - `--vision` (required) and `--review`: from step 0. `--asked`: the questions you asked and the user's picks (saved in the spec as its brief).
    - `--subject "GTA 6"`: **always when the video is about one named thing** - a game, person, product, brand, film, city, event.
      Viewers must SEE it: half the footage becomes real `photo` scenes of it, photo searches include it automatically,
      and `check` fails if fewer than 30% of the footage scenes show it (it names the scenes to change).
@@ -143,7 +147,8 @@ What keeps the engine working (please keep these):
    with a visual review it also returns FOOTAGE sheets: each scene's video frame by frame (one row per scene) while it plays
    (timing estimated, no voice, nothing final). Check each: right footage for the sentence? text readable, not cut off,
    not covered by captions? Fix, then preview just those scenes again (`--scenes 3,7`). Tell the user the SHEET links so
-   they can look too. `video_make_video` refuses to start while a scene hasn't been looked at since it changed. Blind? Skip this step.
+   they can look too. Open each SHEET / FOOTAGE picture with your file-reading tool to look at it. `npm run make` (and `video_make_video`)
+   refuses to start while a scene hasn't been looked at since it changed, and names the scenes to preview. Blind? Skip this step.
 6. **Make the video:**
    ```
    npm run make -- specs/<slug>.json
