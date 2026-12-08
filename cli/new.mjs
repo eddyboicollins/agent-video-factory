@@ -171,6 +171,8 @@ const spec = {
   ...(brief ? { brief } : {}),
   vision: sight === "seen",
   review,
+  workflow: "approve",
+  source: "WRITE the footage mix the user chose: stock only | stock + real photos | web clips (YouTube/TikTok...) + stock + photos + motion screens",
   look,
   design,
   voice: "af_heart",
@@ -191,6 +193,9 @@ if (count > 30) {
   console.log(`     - ${count} scenes is long: fill 20 scenes, run check, fix, then the next 20. Never rewrite the whole file at once.`);
 }
 console.log(`  2. npm run check -- ${rel}     (fix every SPEC ERRORS line; npm run scenes -- ${rel} lists all scenes)`);
-console.log(`  3. npm run assets -- ${rel}    (about a minute per run; run it again until it says ASSETS DONE)`);
-if (review === "visual") console.log(`  4. npm run preview-scenes -- ${rel}   (REVIEW: visual - open every SHEET/FOOTAGE picture with your file-reading tool, fix wrong clips, preview those again with --scenes 3,7; make refuses scenes nobody looked at)`);
-console.log(`  ${review === "visual" ? 5 : 4}. npm run make -- ${rel}      (returns at once; tell the user and stop)`);
+console.log(`  3. npm run script -- ${rel}    (paste the script in chat; ask approve or change; only after yes: npm run approve -- ${rel} --script)`);
+console.log(`  4. npm run voice -- ${rel}     (give the user the VOICE PREVIEW link; ask; only after yes: npm run approve -- ${rel} --voice)`);
+console.log(`  5. npm run assets -- ${rel}    (about a minute per run; run it again until it says ASSETS DONE)`);
+console.log(`  6. npm run preview-scenes -- ${rel}   (give the user every SHEET link, ask scene by scene; only after yes: npm run approve -- ${rel} --scene 3)`);
+if (review === "visual") console.log(`     REVIEW: visual - also open every FOOTAGE sheet yourself; fix wrong clips and preview those scenes again with --scenes 3,7`);
+console.log(`  7. npm run make -- ${rel}      (refuses until script + voice + every scene are approved; returns at once, tell the user and stop)`);

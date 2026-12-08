@@ -27,8 +27,9 @@ Open this folder in [opencode](https://opencode.ai) and just ask for a video. Th
 - a default **`video` agent** that can only use the video tools, read/edit `specs/`, search the web and run `npm run ...`
   (no scripts, no reading engine code or old videos, no installing), so even small models can't wander off;
 - an MCP server (`cli/mcp.mjs`, no dependencies) with typed tools: `video_new_video`, `video_update_scene`,
-  `video_list_scenes`, `video_search_videos`, `video_search_photos`, `video_check`, `video_find_media`,
-  `video_make_video`, `video_status`, `video_brand_kit`, `video_look_at_scene` (returns a picture for vision models), ...
+  `video_list_scenes`, `video_search_videos`, `video_search_photos`, `video_check`, `video_script`, `video_voice`,
+  `video_approve`, `video_find_media`, `video_preview_scenes`, `video_make_video`, `video_status`, `video_brand_kit`,
+  `video_look_at_scene` (returns a picture for vision models), ...
 
 Other MCP clients can use the same server: `node cli/mcp.mjs` (stdio).
 
@@ -46,9 +47,18 @@ Fill `specs/<slug>.json` (replace every `WRITE ...`), then:
 
 ```
 npm run check -- specs/<slug>.json
+npm run script -- specs/<slug>.json        # paste the script to the user, ask
+npm run approve -- specs/<slug>.json --script
+npm run voice -- specs/<slug>.json         # user hears outputs/<slug>/voice-full.mp3, ask
+npm run approve -- specs/<slug>.json --voice
 npm run assets -- specs/<slug>.json
+npm run preview-scenes -- specs/<slug>.json # show every SHEET, ask scene by scene
+npm run approve -- specs/<slug>.json --scene 3 --scene 7
 npm run make -- specs/<slug>.json
 ```
+
+**Nothing goes blind:** the script, the full voiceover and every scene are shown and approved before the render.
+`make` refuses until all three are recorded; editing a line/voice/scene voids that approval automatically.
 
 Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm run make -- examples/example-9x16.json --auto`.
 
@@ -64,6 +74,9 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 | `npm run assets -- specs/x.json` | finds + checks media for every scene, prints a report, writes the picks into the spec (required before make) |
 | `npm run scenes -- specs/x.json` | one line per scene: position, id, type, sentence, media picked or not |
 | `npm run check -- specs/x.json` | lists every spec problem, one line each, with the fix |
+| `npm run script -- specs/x.json` | the whole script (every line + what each shot shows) to hand to the user before any voice |
+| `npm run voice -- specs/x.json` | records only the voiceover and merges it to `outputs/<slug>/voice-full.mp3` for the user to hear |
+| `npm run approve -- specs/x.json --script\|--voice\|--scene 3\|--all-scenes` | records the user's explicit approval; prints what is still missing (no flags = status) |
 | `npm run make -- specs/x.json` | checks, then renders in the background (Pexels → voice → captions → render → verify) and pops a desktop notification when done. `--foreground` waits instead |
 | `npm run status` | % done + time left of the video being made, or its link when done |
 | `npm run webvideos -- "words" [--site youtube\|tiktok\|x\|facebook\|instagram]` | real web videos with a CODE each (or a CODE/link: its details) |

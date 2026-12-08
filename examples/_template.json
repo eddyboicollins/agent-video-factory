@@ -2,6 +2,8 @@
   "slug": "my-topic",
   "title": "My Topic",
   "aspect": "9:16",
+  "workflow": "approve",
+  "source": "WRITE the footage mix the user chose: stock only | stock + real photos | web clips + stock + photos + motion screens",
   "look": "rust",
   "voice": "af_heart",
   "speed": 1,

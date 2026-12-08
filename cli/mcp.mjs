@@ -11,6 +11,7 @@ import { DESIGN, LOOKS, BLOCKS, TYPES, resolveSpecPath, validateSpec } from "./l
 import { resolvePhoto } from "./lib/picks.mjs";
 import { resolveClip } from "./lib/webvideo.mjs";
 import { checkVision, markSeen, newVisionTest, unseenScenes } from "./lib/vision.mjs";
+import { approvalReport, approvalState, approve as recordApprovals, resetApprovals } from "./lib/approvals.mjs";
 import { downloadImage } from "../tools/images/images.js";
 import { notify } from "./lib/notify.mjs";
 
@@ -139,6 +140,7 @@ const BACKGROUND = {
   ai_image: {},
   brand_kit: {},
   search_web_videos: {},
+  voice: {},
 };
 const jobs = new Map(); // "J3" -> job
 let jobSeq = 0;
@@ -271,7 +273,7 @@ const TOOLS = [
   {
     name: "new_video",
     description:
-      "Step 1 - but ONLY after you asked the user with your question tool (the one that shows clickable options). Creates the video spec with the right number of scenes for the length. Pass the user's answers as \"asked\". Then fill every WRITE value with video_update_scene.",
+      "Step 1 - but ONLY after you asked the user with your question tool (the one that shows clickable options): angle/hook, length+platform, SOURCE MIX (stock only / stock + real photos / web clips + stock + photos + motion screens) and tone. Creates the video spec with the right number of scenes for the length. Pass the user's answers as \"asked\". This video is approval-gated: script -> voice -> every scene -> render (video_script, video_voice, video_approve).",
     inputSchema: {
       type: "object",
       properties: {
@@ -285,7 +287,7 @@ const TOOLS = [
           'What you found with your web search tool BEFORE calling this: real dates, numbers, names, quotes, and where from. Required for news, recent events, people, products, games. For a timeless topic (e.g. "why the sea is salty") write "timeless topic".',
         ),
         asked: str(
-          'REQUIRED: what you asked the user with your question tool (clickable options) and what they picked, e.g. "angle: funny roast | length: 60s | platform: tiktok | voice: male | footage: clips from their link". Ask BEFORE calling this, in every new video, even if the request looks complete (then offer your plan as options to confirm).',
+          'REQUIRED: what you asked the user with your question tool (clickable options) and what they picked, e.g. "angle: funny roast | length: 60s | platform: tiktok | source mix: stock + real photos | voice: male". Ask BEFORE calling this, in every new video, even if the request looks complete (then offer your plan as options to confirm). The source-mix options are: "Stock videos only", "Stock + real photos from the web", "Web video clips (YouTube/TikTok/X...) + stock + photos + motion screens".',
         ),
         vision: str('REQUIRED: the 4 characters you read in the picture from video_vision_test (e.g. "K3XA"), or "none" if no picture reached you'),
         review: str(
@@ -319,7 +321,7 @@ const TOOLS = [
           "Use your question tool (the one with clickable options - in opencode it is called \"question\") ONCE, with 2-4 short questions, each with 2-4 options plus your recommended pick first. Good questions:",
           "- angle / hook (offer 2-3 concrete angles for THIS topic)",
           "- length and platform (e.g. 45s TikTok / 60s Shorts / 3 min YouTube)",
-          "- footage (their link's clips / Pexels / real photos / design screens) and style (serious, hype, funny, documentary)",
+          '- source mix (offer all: "Stock videos only" / "Stock + real photos from the web" / "Web video clips (YouTube/TikTok/X...) + stock + photos + motion screens") and style (serious, hype, funny, documentary)',
           "- voice language/gender if unclear",
           "Need facts to ask good questions (news, a person, a game, \"latest\")? Web search FIRST, then ask with options built from what you found.",
           "The request already answers everything? Still ask once: show your plan as options (\"Go with this plan\" / \"Change angle\" / \"Change length\").",
@@ -351,6 +353,73 @@ const TOOLS = [
     },
   },
   {
+    name: "script",
+    description:
+      "Step 2a - the SCRIPT GATE. Prints the whole script (every spoken line + what each shot shows + the footage mix) BEFORE any voice exists. Paste it in chat for the user, then ask: approve the script, or change which lines? Do NOT call video_voice or video_find_media first. If they want changes, edit the say lines and call video_script again. Only after their explicit yes: video_approve with script: true.",
+    inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
+    run: async ({ spec }) => toToolHints((await runScript("cli/script.mjs", [specFile(spec)], { timeoutMs: 2 * 60 * 1000 })).out),
+  },
+  {
+    name: "voice",
+    description:
+      "Step 2b - the VOICE GATE. Records only the voiceover, merges it into one audio file (voice-full.mp3) and stops before any shots. Returns file links for the full narration, the script and the line timings. Give the user the VOICE PREVIEW link and ask: does the voice sound right (pacing, pronunciation, tone)? If yes: video_approve with voice: true. If something is off: edit that scene's say line, call video_voice again (only changed lines are re-recorded), show the new link, ask again. Takes a few minutes: answers JOB Jn STARTED, get it with video_job.",
+    inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
+    run: async ({ spec }) => {
+      const file = specFile(spec);
+      const r = await runScript("my-video/scripts/pipeline.mjs", [file, "--voice"], { timeoutMs: 20 * 60 * 1000 });
+      const start = r.out.indexOf("VOICE READY");
+      const text = start >= 0 ? r.out.slice(start) : r.out.split("\n").slice(-30).join("\n");
+      return toToolHints(text);
+    },
+  },
+  {
+    name: "approve",
+    description:
+      "Record the USER'S explicit approval (script, voice, one scene, or all scenes). NEVER call this on your own judgment and never before the user said yes in this conversation: ask, show the thing, wait. Call it without any action to see what is still missing. Editing a line/voice/scene afterwards voids that approval automatically. The render refuses until script, voice and every scene are approved.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        spec: specArg,
+        script: { type: "boolean", description: "the user approved the script" },
+        voice: { type: "boolean", description: "the user heard the full voiceover and approved it" },
+        scenes: str('scene id or position, or several comma-separated, e.g. "3" or "07-stock,09-text"'),
+        all_scenes: { type: "boolean", description: "the user approved every scene (use only when they said so, e.g. \"all approved\")" },
+        reset: { type: "boolean", description: "erase all approvals for this video (they changed their mind)" },
+        confirmed: { type: "boolean", description: "must be true - it means the user explicitly said yes in this conversation, not that you think it is ready" },
+      },
+      required: ["spec"],
+    },
+    run: async ({ spec, script, voice, scenes, all_scenes, reset, confirmed }) => {
+      const file = specFile(spec);
+      const raw = readRaw(file);
+      raw.slug = raw.slug || path.basename(file, ".json");
+      if (reset) {
+        resetApprovals(raw.slug);
+        return "RESET all approvals for " + raw.slug + ".\n" + approvalReport(approvalState(raw), { spec: file });
+      }
+      const list = String(scenes || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const anyAction = Boolean(script || voice || all_scenes || list.length);
+      if (!anyAction) return approvalReport(approvalState(raw), { spec: file });
+      if (confirmed !== true) {
+        return [
+          "NOT RECORDED - you have not confirmed that the user said yes.",
+          "Show them the script / the voiceover link / the scene pictures and ask. When they answer, call video_approve again with confirmed: true and only the things they actually approved.",
+          approvalReport(approvalState(raw), { spec: file }),
+        ].join("\n");
+      }
+      try {
+        const state = recordApprovals(raw, { script: Boolean(script), voice: Boolean(voice), scenes: list, allScenes: Boolean(all_scenes) });
+        const what = [script ? "script" : "", voice ? "voice" : "", all_scenes ? `all ${state.scenes.length} scenes` : list.length ? `scenes ${list.join(", ")}` : ""].filter(Boolean).join(", ");
+        return "RECORDED (user approved): " + what + ".\n" + approvalReport(state, { spec: file });
+      } catch (e) {
+        return "NOT RECORDED - " + e.message;
+      }
+    },
+  },
+  {
     name: "list_scenes",
     description: "One line per scene: position, id, type, sentence, on-screen text, media picked or not. Use this instead of reading the JSON file.",
     inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
@@ -370,7 +439,7 @@ const TOOLS = [
   {
     name: "update_scene",
     description:
-      'Change fields of ONE scene. "set" merges fields into it, e.g. {"say": "One spoken sentence.", "query": "dog running beach"} or {"type": "photo", "photo": "Eiffel Tower 1889"} or {"stockId": 855986} or {"clip": "C7K2Q"} (a web clip from video_cut_clip) or {"ai": "A7K2Q"} (an AI image from video_ai_image). "unset" removes fields, e.g. ["stockId"]. Returns the scene and any problems with it.',
+      'Change fields of ONE scene. "set" merges fields into it, e.g. {"say": "One spoken sentence.", "query": "dog running beach"} or {"type": "photo", "photo": "Eiffel Tower 1889"} or {"stockId": 855986} or {"clip": "C7K2Q"} (a web clip from video_cut_clip) or {"ai": "A7K2Q"} (an AI image from video_ai_image). "unset" removes fields, e.g. ["stockId"]. Returns the scene and any problems with it. Any edit voids this scene\'s approval (and the script/voice approval if you changed "say"): show the user the new version and ask again.',
     inputSchema: {
       type: "object",
       properties: {
@@ -467,7 +536,7 @@ const TOOLS = [
   },
   {
     name: "update_video",
-    description: `Change video-wide settings. "set" may hold: "title"; "look" (${Object.keys(LOOKS).join(", ")}) or "accent" ("#D9772B"); "design": {"font", "captions" (${DESIGN.captions.join("/")}), "grade" (${DESIGN.grade.join("/")}), "texture" (${DESIGN.texture.join("/")}), "transition" (${DESIGN.transition.join("/")})}; "brand" (a name from video_brand_kit); "seconds" (target length); "voice" (must speak the sentences' language: English af_heart, French ff_siwis, Spanish ef_dora, Italian if_sara, Portuguese pf_dora, German de_DE-mls-medium, Hindi hf_alpha, Japanese jf_alpha, Chinese zf_xiaobei).`,
+    description: `Change video-wide settings. "set" may hold: "title"; "look" (${Object.keys(LOOKS).join(", ")}) or "accent" ("#D9772B"); "design": {"font", "captions" (${DESIGN.captions.join("/")}), "grade" (${DESIGN.grade.join("/")}), "texture" (${DESIGN.texture.join("/")}), "transition" (${DESIGN.transition.join("/")})}; "brand" (a name from video_brand_kit); "seconds" (target length); "voice" (must speak the sentences' language: English af_heart, French ff_siwis, Spanish ef_dora, Italian if_sara, Portuguese pf_dora, German de_DE-mls-medium, Hindi hf_alpha, Japanese jf_alpha, Chinese zf_xiaobei). Changing "look"/"accent"/"design"/"voice" voids the affected approvals: show the user the new version and ask again.`,
     inputSchema: { type: "object", properties: { spec: specArg, set: { type: "object", additionalProperties: true } }, required: ["spec", "set"] },
     run: async ({ spec, set }) => {
       const file = specFile(spec);
@@ -624,7 +693,7 @@ const TOOLS = [
   {
     name: "preview_scenes",
     description:
-      "REQUIRED before video_make_video when the user chose review \"visual\" (you passed the vision test); optional otherwise. Before video_make_video: renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final) and returns contact sheets you can look at. Judge every picture: right footage for the sentence? text readable, not cut off, not covered? Fix scenes, preview them again with \"scenes\", then make. Also gives the user links to the pictures. First run takes 1-2 min.",
+      "The SCENE GATE (required before video_make_video). Renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final), plus FOOTAGE sheets when the review is visual. Open every picture yourself, GIVE THE USER EVERY SHEET LINK, then describe each scene (sentence, exact media, title/licence, why it fits) and ask scene by scene. Only after their explicit yes: video_approve (scenes: \"3,7\" or all_scenes: true if they said all). Fix wrong scenes and preview those again with \"scenes\" before asking. First run takes 1-2 min.",
     inputSchema: {
       type: "object",
       properties: { spec: specArg, scenes: str('optional: only these scenes, e.g. "3,7,12" or "07-stock,09-text" (default: all)') },
@@ -665,7 +734,7 @@ const TOOLS = [
   {
     name: "find_media",
     description:
-      "Step 3 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Takes a few minutes: it answers JOB Jn STARTED and keeps running in the background - get the report with video_job when it is done. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks.",
+      "Step 7 (required before video_make_video). Finds and downloads media for EVERY footage scene, saves each pick into the spec, and reports per scene what it got (title, tags, length, source, licence, word matches, other options). Takes a few minutes: it answers JOB Jn STARTED and keeps running in the background - get the report with video_job when it is done. Then handle each CHECK line (video_update_scene with another stockId / photoUrl, or new words and unset the pick) and call it again if you changed picks. Do NOT approve picks from this text report: the user approves each scene's picture in video_preview_scenes.",
     inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
     run: async ({ spec }) => {
       const file = specFile(spec);
@@ -684,7 +753,7 @@ const TOOLS = [
   },
   {
     name: "make_video",
-    description: "Step 4. Starts the render in the background and returns at once. Then tell the user the line it gives you and STOP: no status checks, no waiting. The user gets a progress window and a notification. The user wants changes while it is still rendering (\"cancel and redo\")? Make the changes, then call this with restart: true - it stops the old render and starts a new one.",
+    description: "Step 4 (LAST - only after the user approved the script, the voice and every scene with video_approve). Starts the render in the background and returns at once. Then tell the user the line it gives you and STOP: no status checks, no waiting. The user gets a progress window and a notification. The user wants changes while it is still rendering (\"cancel and redo\")? Make the changes, then call this with restart: true - it stops the old render and starts a new one.",
     inputSchema: {
       type: "object",
       properties: { spec: specArg, restart: { type: "boolean", description: "true = stop the render already running for this video and start again with the current spec. Only when the user wants it redone." } },
@@ -696,6 +765,17 @@ const TOOLS = [
       const busy = busyJob(file);
       if (busy) return `NOT STARTED - ${busy.id} (${busy.title}) is still working on this spec in the background (${lastLine(busy)}). Get its result with video_job (job: "${busy.id}") and handle its CHECK lines first, then make.`;
       const raw = readRaw(file);
+      raw.slug = raw.slug || path.basename(file, ".json");
+      if (raw.workflow === "approve") {
+        const state = approvalState(raw);
+        if (!state.allApproved) {
+          return [
+            "NOT STARTED - approval gate. The user has not approved every stage yet:",
+            approvalReport(state, { spec: file }),
+            "Ask them now (script, full voiceover, scene pictures). Record their explicit yes with video_approve.",
+          ].join("\n");
+        }
+      }
       if (raw.review === "visual") {
         const left = unseenScenes(raw.slug || path.basename(file, ".json"), raw.scenes);
         if (left.length) {
@@ -801,6 +881,9 @@ const TOOLS = [
 // Friendly names shown by MCP clients instead of the raw tool id (MCP "title" + annotations).
 const LABELS = {
   new_video: ["Create video plan", { readOnlyHint: false }],
+  script: ["Hand the script to the user", { readOnlyHint: true }],
+  voice: ["Record the full voiceover", { readOnlyHint: false }],
+  approve: ["Record the user's approval", { readOnlyHint: false }],
   list_scenes: ["List scenes", { readOnlyHint: true }],
   get_scene: ["Read scene", { readOnlyHint: true }],
   update_scene: ["Edit scene", { readOnlyHint: false, idempotentHint: true }],
@@ -829,10 +912,16 @@ const LABELS = {
 };
 
 const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH video_vision_test (read the code in its tiny picture; can't see it? that's fine, say "none"). If you can see: ask the user in your question round whether you should look at every scene before rendering ("visual": slower, more tokens, more accurate) or not ("blind") - the user decides.
-THEN A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, footage, tone. Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
+NOTHING GOES BLIND - the user sees and approves everything. At every gate: show the actual thing in chat (the script text, a file link, the pictures), ask, and WAIT. Never approve for them, never pick media silently, never skip a gate. Editing a line, the voice or a scene voids that approval automatically.
+THEN A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, SOURCE MIX, tone. The source-mix question offers all possibilities: "Stock videos only", "Stock + real photos from the web", "Web video clips (YouTube/TikTok/X...) + stock + photos + motion screens". Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
 THE USER COMES FIRST: if the user says wait, stop, hold on, no, or asks a question, stop working at once - call no more tools - answer them and wait for their go.
 Facts first: for news, recent events, numbers, people or products, use your web search tool BEFORE writing, and pass what you found as "facts" to video_new_video. Never invent facts.
-Video tools for this repo (also read AGENTS.md). Order: video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK -> video_find_media, then fix CHECK lines -> video_make_video -> tell the user and STOP.
+APPROVAL GATES for this repo (also read AGENTS.md), in order - video_make_video refuses until all are done:
+1. video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK.
+2. SCRIPT: video_script -> paste the script in chat -> ask approve or change -> only after the user's yes: video_approve (script: true). Changed lines? edit them, video_script again, ask again.
+3. VOICE: video_voice -> give the user the VOICE PREVIEW (voice-full.mp3) link -> ask -> only after yes: video_approve (voice: true). Something off? edit that say line, video_voice again, give the new link, ask again.
+4. SHOTS: video_find_media -> fix CHECK lines -> video_preview_scenes -> give the user every SHEET link, describe each scene (sentence, exact media with title/licence, why it fits) -> ask scene by scene -> only after yes: video_approve (scenes: "3,7"); all_scenes: true only when they said all.
+5. RENDER: video_make_video -> tell the user the line and STOP.
 Generic visuals: Pexels (video_search_videos, set "stockId"). Real footage of a real moment (news, a person speaking, a launch, a trailer): video_search_web_videos -> video_transcribe (find the moment) -> video_cut_clip -> set "clip". A specific person/game/product/place/event: video_search_photos, set "type":"photo" + "photoUrl". A video ABOUT a named thing (a game, person, product...) must show it: pass "subject" to video_new_video, and use real photos for every scene that names something specific.
 THE USER'S OWN MATERIAL COMES FIRST: they gave a video link -> its moments ARE the footage: transcribe it, cut clips (video_cut_clip) and set "clip" on the footage scenes instead of Pexels. They gave files, a design .md, brand docs or facts -> read them and follow them exactly.
 Use your own judgment and all your tools (web search, fetch, shell, reading files). The order above and the template from video_new_video are defaults - bend them to what the user asked. Find out what you need (the time, a fact) instead of guessing.

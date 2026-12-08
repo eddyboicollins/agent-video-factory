@@ -44,6 +44,7 @@ import { renderJob, stopRender } from "../../cli/lib/render-job.mjs";
 import { resolveClip } from "../../cli/lib/webvideo.mjs";
 import { aiCode, makeAiImage, resolveAi } from "../../cli/lib/aiimage.mjs";
 import { markSeen, unseenScenes } from "../../cli/lib/vision.mjs";
+import { approvalReport, approvalState } from "../../cli/lib/approvals.mjs";
 // "ai": a CODE, or a prompt already made into an image earlier
 const resolveAiFor = (scene) => resolveAi(scene.ai) || resolveAi(aiCode(scene.ai, spec.height > spec.width ? "9:16" : "16:9"));
 
@@ -63,6 +64,8 @@ const WORKER = flags.has("--worker");
 const ASSETS = flags.has("--assets");
 /** npm run preview-scenes: media + design, timed from the words (no voice), rendered as still pictures - nothing final */
 const PREVIEW = flags.has("--preview");
+/** npm run voice: record + merge the full narration and stop - the user hears it before any shot is made */
+const VOICE = flags.has("--voice");
 const optValue = (name) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
@@ -71,6 +74,7 @@ const specArg = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--ou
 
 if (!specArg || flags.has("--help")) {
   console.log("usage: npm run make -- specs/<slug>.json   [--force-tts] [--no-render] [--out file.mp4]");
+  console.log("       npm run voice -- specs/<slug>.json   (record + merge the full voiceover, stop before shots)");
   console.log('no spec yet? create one: npm run new -- "your topic" --aspect 9:16 --seconds 60');
   process.exit(specArg ? 0 : 1);
 }
@@ -90,7 +94,7 @@ const exists = (p) => existsSync(p);
 step(1, "check spec");
 const loaded = loadSpec(specArg);
 if (!printReport(loaded, { okLine: "spec OK" })) fail("fix the SPEC ERRORS above, then run the same command again");
-if (!WORKER && !ASSETS && !PREVIEW && loaded.spec.scenes.some((s) => s.type === "html")) {
+if (!WORKER && !ASSETS && !PREVIEW && !VOICE && loaded.spec.scenes.some((s) => s.type === "html")) {
   const lint = await lintHtmlScenes(loaded.spec);
   for (const w of lint.warnings) console.log(`warn: ${w}`);
   if (lint.errors.length) {
@@ -111,12 +115,33 @@ const rawSpec = (() => {
   }
 })();
 const VISUAL = rawSpec.review === "visual";
+// Approval workflow: script -> voice -> every scene. Nothing is rendered on the agent's word alone.
+const WORKFLOW = rawSpec.workflow === "approve";
+if (!WORKER && !ASSETS && !PREVIEW && !VOICE && WORKFLOW) {
+  const state = approvalState(rawSpec);
+  if (!state.allApproved) {
+    const rel = path.relative(WORKSPACE, loaded.path).split(path.sep).join("/");
+    console.log(`\nNOT STARTED - approval gate. The user has not approved every stage yet:\n`);
+    console.log(approvalReport(state, { spec: rel }));
+    console.log("\nShow the user the script / the voiceover link / the scene pictures. Ask. Record only their explicit yes: npm run approve -- " + rel + " --script | --voice | --scene <id>");
+    process.exit(1);
+  }
+  // every scene must have been previewed after its last change - the user cannot approve a picture nobody made
+  const unseen = unseenScenes(rawSpec.slug, rawSpec.scenes);
+  if (unseen.length) {
+    const rel = path.relative(WORKSPACE, loaded.path).split(path.sep).join("/");
+    console.log(`\nNOT STARTED - ${unseen.length} scene(s) were never shown as a picture since they last changed:`);
+    console.log(unseen.slice(0, 40).join(", ") + (unseen.length > 40 ? ", ..." : ""));
+    console.log(`Run: npm run preview-scenes -- ${rel} --scenes ${unseen.slice(0, 40).join(",")}, then give the user the SHEET links and ask scene by scene.`);
+    process.exit(1);
+  }
+}
 console.log(`${spec.title} - ${spec.width}x${spec.height} - ${spec.scenes.length} scenes - voice ${spec.voice}`);
 
 // every footage scene must have a checked pick (npm run assets) before rendering
 const needsMedia = (s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.query || s.photo || s.photoUrl || s.stockId || s.clip || s.ai));
 const unpicked = spec.scenes.filter((s) => needsMedia(s) && !s.stockId && !s.photoUrl && !s.clip && !s.ai);
-if (!WORKER && !ASSETS && !PREVIEW && !flags.has("--auto") && unpicked.length) {
+if (!WORKER && !ASSETS && !PREVIEW && !VOICE && !flags.has("--auto") && unpicked.length) {
   console.log(`\n${unpicked.length} scene(s) have no checked media yet: ${unpicked.map((s) => s.id).join(", ")}`);
   fail(`run: npm run assets -- ${path.relative(WORKSPACE, loaded.path).split(path.sep).join("/")}  - read its report, fix bad picks, then make again`);
 }
@@ -151,7 +176,7 @@ const useKokoro = isKokoroVoice(spec.voice) && exists(path.join(WORKSPACE, "node
   // ---- hand off to a background worker and return at once (default).
   // Agents that wait on a long-running shell keep polling it; with nothing left
   // running in their shell they reply and stop. A desktop notification brings the link.
-  if (!WORKER && !ASSETS && !PREVIEW && !flags.has("--foreground") && !flags.has("--no-render")) {
+  if (!WORKER && !ASSETS && !PREVIEW && !VOICE && !flags.has("--foreground") && !flags.has("--no-render")) {
     // the user chose a visual review: every scene must have been looked at (preview) since it last changed
     if (VISUAL) {
       const left = unseenScenes(slug, rawSpec.scenes || []);
@@ -222,12 +247,12 @@ NOT STARTED - the user chose to have every scene looked at before rendering, and
   }
 
   // assets / preview never touch the render's progress file (a render of this video may be running)
-  progress = ASSETS || PREVIEW ? { set() {}, done() {}, fail() {} } : createProgress(outDir, slug, budget);
+  progress = ASSETS || PREVIEW || VOICE ? { set() {}, done() {}, fail() {} } : createProgress(outDir, slug, budget);
   progress.set("pexels", 0, "starting");
 }
 
 // ---------------------------------------------------------------- 2. pexels
-step(2, "pexels videos + photos");
+step(2, VOICE ? "pexels skipped (voice preview only)" : "pexels videos + photos");
 const readJson = async (p, fallback) => {
   try {
     return JSON.parse(await readFile(p, "utf8"));
@@ -479,7 +504,7 @@ for (const s of spec.scenes) {
     if (dims) s.mediaAspect = Number((dims.width / dims.height).toFixed(3));
   }
 }
-const stockScenes = spec.scenes.filter((s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.photo || s.query || s.photoUrl || s.stockId || s.clip || s.ai)));
+const stockScenes = VOICE ? [] : spec.scenes.filter((s) => s.type === "stock" || s.type === "photo" || ((s.type === "html" || s.type === "block") && (s.photo || s.query || s.photoUrl || s.stockId || s.clip || s.ai)));
 // npm run assets: one run at a time per spec (a second one just says so and exits)
 const assetsLock = path.join(outDir, "assets.lock");
 if (ASSETS) {
@@ -849,6 +874,46 @@ for (const s of spec.scenes) {
   const d = await probeWav(finalWav(s));
   if (!d || d < 0.2) fail(`audio for ${s.id} is empty. Run: npm run make -- ${specArg} --force-tts`);
   durations[s.id] = d;
+}
+
+// ---- voice preview: the user hears the whole narration before any shot is made
+if (VOICE) {
+  step(5, "voice preview (full narration)");
+  if (!ffmpeg) fail("FFmpeg missing - run npm install, then run the same command again");
+  const partsDir = path.join(outDir, "voice-parts");
+  await mkdir(partsDir, { recursive: true });
+  const TAILV = 0.18;
+  const silence = path.join(partsDir, "_silence.wav");
+  await run(ffmpeg, ["-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", String(TAILV), "-c:a", "pcm_s16le", silence], { capture: true, allowFail: true });
+  const parts = [];
+  const timing = [];
+  let clock = 0;
+  for (const s of spec.scenes) {
+    const part = path.join(partsDir, `${s.id}.wav`);
+    const r = await run(ffmpeg, ["-y", "-v", "error", "-i", finalWav(s), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", part], { capture: true, allowFail: true });
+    if (r.code !== 0 || !exists(part)) fail(`could not prepare ${s.id} for the voice preview - run: npm run make -- ${specArg} --force-tts`);
+    const t = `${String(Math.floor(clock / 60)).padStart(2, "0")}:${(clock % 60).toFixed(1).padStart(4, "0")}`;
+    timing.push(`${t}  ${s.id}  (${durations[s.id].toFixed(1)}s)  ${s.say}`);
+    parts.push(part, silence);
+    clock += durations[s.id] + TAILV;
+  }
+  parts.pop();
+  const listFile = path.join(partsDir, "list.txt");
+  await writeFile(listFile, parts.map((f) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n") + "\n");
+  const mp3 = path.join(outDir, "voice-full.mp3");
+  const r = await run(ffmpeg, ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:a", "libmp3lame", "-q:a", "4", mp3], { capture: true, allowFail: true });
+  if (r.code !== 0 || !exists(mp3)) fail("could not merge the voiceover - run: npm run make -- " + specArg + " --force-tts");
+  await writeFile(path.join(outDir, "script.txt"), [spec.title, "", ...spec.scenes.map((s) => s.say), ""].join("\n"));
+  await writeFile(path.join(outDir, "voice-timing.txt"), timing.join("\n") + "\n");
+  console.log(`\nVOICE READY - ${spec.scenes.length} lines, ${clock.toFixed(1)}s of narration.`);
+  console.log(`VOICE PREVIEW: [Play the full voiceover](${fileLink(mp3)})`);
+  console.log(`SCRIPT: [Read the script](${fileLink(path.join(outDir, "script.txt"))})`);
+  console.log(`TIMING: [See every line with its time](${fileLink(path.join(outDir, "voice-timing.txt"))})`);
+  console.log("");
+  console.log("AGENT: give the user these links. Ask: does the voice sound right (pacing, pronunciation, tone)?");
+  console.log("If yes (only then): npm run approve -- " + specArg + " --voice");
+  console.log("If something is off: edit that scene's \"say\" line, run this again (only changed lines are re-recorded), give the new link, ask again.");
+  process.exit(0);
 }
 
 // ---------------------------------------------------------------- 5. captions

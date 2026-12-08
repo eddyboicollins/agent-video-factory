@@ -8,24 +8,32 @@ sizes, lengths and licences. You read them, think, and decide. Any model can mak
 If you CAN see images (the vision test proves it), you can also look at every scene before it is rendered - the user decides.
 Nothing is rendered until you have checked every scene's media (`npm run assets`).
 
+**NOTHING GOES BLIND - the user approves everything.** Every video has five gates and you stop at each one:
+**source mix -> script -> voice -> every scene -> render**. Show the real thing in chat (the script text, a file link,
+the picture links), ask, and wait for an explicit yes. Never approve on the user's behalf, never pick media silently,
+never skip a gate. If you change anything after an approval, that approval is void: show the new version and ask again.
+`npm run make` refuses until the script, the voice and every scene are approved.
+
 **Do you have tools named `video_...`?** (opencode in this repo gives them to you.) Then use them instead of shell
 commands and instead of editing the JSON file - same steps, safer:
 
 | step | tool |
 |---|---|
 | 0a. vision test | `video_vision_test` - FIRST call of every new video: read the code in its tiny picture (or "none") |
-| 0b. ask the user | your question tool (clickable options) - ALWAYS, before step 1 (see Steps 0). Passed the vision test? Also ask: look at every scene before rendering, or blind? |
+| 0b. ask the user | your question tool (clickable options) - ALWAYS, before step 1 (see Steps 0). One round: angle/hook, length+platform, **source mix**, tone. Passed the vision test? Also ask: look at every scene before rendering, or blind? |
 | 1. create the spec | `video_new_video` (topic, platform, length, **subject** if it's about a named thing, **asked** = the user's picks, **vision** = the code you read, **review** = visual/blind if you can see) |
 | 2. write every scene | `video_update_scene` (one scene per call: `set` the fields), `video_list_scenes` to see them all, `video_add_scene` / `video_remove_scene` |
 | look & design | `video_update_video` (look, accent, design, title) |
-| 3. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
+| 3. check | `video_check` until SPEC OK |
+| 4. script gate | `video_script` -> paste the whole script in chat -> ask approve or change -> `video_approve` (`script: true`) ONLY after the user's explicit yes |
+| 5. voice gate | `video_voice` -> give the user the `VOICE PREVIEW` link -> ask -> `video_approve` (`voice: true`) ONLY after their explicit yes |
+| 6. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
 | real footage from the web | `video_search_web_videos` (YouTube, TikTok, X, Facebook, Instagram -> CODE like `V7K2Q`) -> `video_transcribe` (what is said, with times; `find` jumps to words) -> `video_cut_clip` (from-to, optional crop `area` -> CODE like `C7K2Q`) -> `video_update_scene` with `{"clip": "C7K2Q"}` |
 | watch a video (visual review only) | `video_watch` - any video as pictures: a web video (whole, or from/to), a cut clip, a Pexels id, or a scene - one frame per shot with its time. Find the right moment before cutting; check each pick shows what its sentence says |
 | AI image (only for things that don't exist for real) | `video_ai_image` (prompt -> CODE like `A7K2Q`, ~15-45 s) -> `video_update_scene` with `{"ai": "A7K2Q"}` |
-| 4. check | `video_check` until SPEC OK |
-| 5. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
-| 5b. look before render (required when the user chose "visual") | `video_preview_scenes` - every scene as a picture (real footage + design + captions, no voice); fix what looks wrong, preview those scenes again. `video_make_video` refuses scenes nobody looked at since they changed |
-| 6. render | `video_make_video` -> tell the user its line and STOP |
+| 7. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
+| 8. scene approval | `video_preview_scenes` -> give the user every SHEET link -> ask scene by scene -> `video_approve` (`scenes: "3,7"`, or `all_scenes: true` only if they said all). `video_make_video` refuses scenes nobody previewed since they changed |
+| 9. render | `video_make_video` (refuses until script + voice + every scene are approved) -> tell the user its line and STOP |
 | user wants it redone while rendering | make the changes, then `video_make_video` with `restart: true` (stops the old render, starts the new one) · just stop it: `video_stop_render` |
 | long tools run as background jobs | a tool that takes more than ~20 s answers `JOB J3 STARTED` and keeps running: keep talking to the user, then `video_job` (job id) for the result - never guess it. `video_jobs` lists them, `video_cancel_job` stops one. Its spec is locked while `video_find_media` runs |
 | when asked | `video_status` (progress or VIDEO LINK) · `video_brand_kit` (product videos) · `video_look_at_scene` (only if you can see images) |
@@ -38,6 +46,10 @@ You are smart - use your judgment and every tool you have (web search, fetching 
 The steps below are a good default path, not a cage. What matters is what the user asked for.
 
 - **The user comes first.** If the user says *wait*, *stop*, *hold on*, *no*, or asks something: stop, answer them, and wait until they say go on.
+- **Nothing goes blind.** Every stage is shown and approved: source mix, script, merged voiceover, each scene, then render.
+  Show the real thing (script text, file link, picture links), ask a concrete question, and wait. Never decide an approval
+  for the user, never auto-pick media without showing it, never render because "it is probably fine". If you change
+  anything after an approval, that approval is void: show the new version and ask again. `make` enforces it.
 - **The user's own material comes first.** They gave you a video link? The footage comes from THAT video: transcribe it,
   cut its moments with `video_cut_clip` / `npm run cut`, and put them in the scenes as `"clip"` - replace the template's
   Pexels scenes with those clips. They gave you files, a design `.md`, brand docs, facts? Read them and follow them exactly.
@@ -63,19 +75,27 @@ What keeps the engine working (please keep these):
    tokens, but catches wrong footage and bad text."* -> pass the user's pick as `--review visual` or `--review blind` (tool: `review`).
    **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
    clickable options; in opencode it is `question`). One round, 2-4 short questions, each with 2-4 options and your
-   recommended pick first. Ask what changes the video: the angle/hook (2-3 concrete angles for THIS topic), length and
-   platform, footage (clips from their link / Pexels / real photos / design screens), tone (serious, hype, funny,
-   documentary), voice language if unclear. `video_new_video` refuses to start without the answers (`asked`).
+   recommended pick first:
+   - the angle/hook (2-3 concrete angles for THIS topic);
+   - length and platform (45s TikTok / 60s Shorts / 3 min YouTube...);
+   - **source mix - offer all possibilities, your recommendation first:**
+     * **Stock videos only** (Pexels B-roll);
+     * **Stock + real photos from the web** (for specific people, places, games, products);
+     * **Web video clips + stock + photos + motion screens** (all possibilities: YouTube / TikTok / X / Instagram moments, plus Pexels, real photos, designed motion screens);
+   - tone (serious, hype, funny, documentary) and voice language if unclear.
+   `video_new_video` refuses to start without the answers (`asked`). Save the source mix there, e.g.
+   `"source mix: web clips + stock + photos + motion screens"`, and put it in the spec's `"source"` field.
    **When to ask - you decide:**
    - Unclear name ("rob rob" -> ROB RUN? Robbery Bob?) -> ask right away, before anything else.
    - News, a person, a game, a product, "latest"... -> web search FIRST, then ask with options built from what you
      found (real angles, real events). Use only what you found; never invent numbers.
    - The user gave a link or files -> look at them first (transcribe the video, read the file), then ask.
    - The request already says everything -> still ask once: show your plan as options ("Go with this plan" / "Change angle" / "Change length").
-1. Create the spec. Say where it goes and how long, the way the user said it:
+
+1. **Create the spec.** Say where it goes and how long, the way the user said it:
    ```
-   npm run new -- "dogs" --for youtube --seconds 3-4m --vision none --asked "angle: funny | length: 3 min | tone: playful"
-   npm run new -- "best GTA 6 secrets" --subject "GTA 6" --for youtube --seconds 3-4m --facts "what your web search found: dates, numbers, names, sources" --vision K3XA --review visual --asked "the user's picks"
+   npm run new -- "dogs" --for youtube --seconds 3-4m --vision none --asked "angle: funny | length: 3 min | source mix: stock only | tone: playful"
+   npm run new -- "best GTA 6 secrets" --subject "GTA 6" --for youtube --seconds 3-4m --facts "what your web search found: dates, numbers, names, sources" --vision K3XA --review visual --asked "angle: secrets | source mix: web clips + stock + photos + motion screens | tone: hype"
    ```
    - `--for`: `youtube` (16:9), or `shorts` / `tiktok` / `reels` / `instagram` (9:16). Not said? Ask, or use 16:9 for YouTube-style videos.
    - `--seconds`: `45`, `90`, `1:30`, `180-240` or `3-4m` (a range uses the middle). Not said? 60 for vertical, 180 for YouTube.
@@ -88,11 +108,50 @@ What keeps the engine working (please keep these):
      and `check` fails if fewer than 30% of the footage scenes show it (it names the scenes to change).
      Pexels stand-ins ("radio tower sunset" for a game's radio tower) are fine in between, never for the whole video.
    It writes the right number of scenes for that length. Keep them: `check` fails if the video gets too short.
-2. **Write.** Open `specs/<slug>.json` and replace **every** value that starts with `WRITE`:
+   `new` also writes `"workflow": "approve"` and a `"source"` line. Keep both:
+   `"workflow": "approve"` is what makes the render refuse until every approval is in.
+
+2. **Write the script.** Open `specs/<slug>.json` and replace **every** value that starts with `WRITE`:
    - `say`: ONE spoken sentence, under 28 words. Every scene has one. Together they tell one story: hook, then why, then payoff.
    - On-screen text (`headline`, `value`, `label`, `words`, `rows`, `bars`...): short, real, from your facts.
+   - Replace `"source"` with the source mix the user picked.
    - Long video (more than 30 scenes)? Fill 20 scenes, run `check`, then the next 20. Never rewrite the whole file at once.
-3. **Decide the source of every footage scene** (`stock` in the template). For each one ask: what must the viewer SEE?
+
+3. **Check the writing:**
+   ```
+   npm run check -- specs/<slug>.json
+   ```
+   If it prints `SPEC ERRORS`, fix each numbered line and run check again. Repeat until `SPEC OK`.
+   Every error names the scene id (e.g. `51-stock`) and the exact fix. Search the file for that id, change it, done.
+   Lost track of the scenes? `npm run scenes -- specs/<slug>.json` prints one line per scene (position, id, type, sentence, media).
+
+4. **Script gate - the user approves the words before any voice exists.**
+   ```
+   npm run script -- specs/<slug>.json        (tool: video_script)
+   ```
+   It prints the whole script: every spoken line, what each shot shows, the source mix, word count and rough length.
+   **Paste the script in chat - not a summary, not "the script is ready".** Ask:
+   *"Approve this script, or change which lines?"* Then **stop and wait**.
+   - Only after the user's explicit yes:
+     `npm run approve -- specs/<slug>.json --script` (tool: `video_approve` with `script: true`).
+   - They want changes? Edit the `say` lines, run `npm run script` again, show the new version, ask again.
+   - Never generate voice before this approval. Editing a `say` line afterwards voids the script approval automatically.
+
+5. **Voice gate - the user hears the full narration before any shot is made.**
+   ```
+   npm run voice -- specs/<slug>.json         (tool: video_voice)
+   ```
+   This records the TTS and merges it into one file: `outputs/<slug>/voice-full.mp3`. It does no media work and no render.
+   It prints:
+   - `VOICE PREVIEW: [Play the full voiceover](file:///...)`
+   - `SCRIPT: ...` and `TIMING: ...` (every line with its time).
+   **Give the user the VOICE PREVIEW link** (and the timing link) and ask: *"Does the voice sound right - pacing, pronunciation, tone?"*
+   Then **stop and wait**.
+   - Only after their explicit yes: `npm run approve -- specs/<slug>.json --voice` (tool: `video_approve` with `voice: true`).
+   - Something off? Edit that scene's `say` line, run `npm run voice` again (only changed lines are re-recorded), give the new link, ask again.
+   - The merged file is the exact narration the video will use (same lines, same voice, same gaps). Do not proceed on "sounds fine" you invented.
+
+6. **Choose the source of every footage scene.** For each one ask: what must the viewer SEE? Follow the source mix the user picked.
    - Something generic (ocean, city, typing, crowd, money)? -> Pexels video. Search and pick:
      ```
      npm run pexels -- "crowd cheering stadium" --aspect 9:16
@@ -123,38 +182,50 @@ What keeps the engine working (please keep these):
      places, products or events - use real photos or web clips for those. Credits mark it as AI-generated.
    - A product or website? `npm run brand -- https://site.com` gives real screenshots + colours (see "Promoting a product").
    - Nothing fits? Make it a design screen instead (`text`, `metric`, `block`, `html`).
-   Not sure? Just write a good `query` / `photo` and let step 5 pick for you - then judge its report.
-4. **Check the writing:**
-   ```
-   npm run check -- specs/<slug>.json
-   ```
-   If it prints `SPEC ERRORS`, fix each numbered line and run check again. Repeat until `SPEC OK`.
-   Every error names the scene id (e.g. `51-stock`) and the exact fix. Search the file for that id, change it, done.
-   Lost track of the scenes? `npm run scenes -- specs/<slug>.json` prints one line per scene (position, id, type, sentence, media).
-5. **Check the media** (required - `make` refuses to start without it):
+   Not sure? Write a good `query` / `photo` and let step 7 pick for you - then judge its report and show the user the picture.
+
+7. **Check the media** (required - `make` refuses to start without it):
    ```
    npm run assets -- specs/<slug>.json
    ```
    It finds/downloads the media for every footage scene and prints, per scene: your sentence, what it got
    (title, tags, length, size, source, licence), how many of your words match, and other options.
    It writes each pick into your spec (`stockId` / `photoUrl`). **Read every scene.** For each `CHECK` line decide:
-   swap to an "other clips" id, search yourself (step 3), change the words, or turn it into a design screen.
+   swap to an "other clips" id, search yourself (step 6), change the words, or turn it into a design screen.
    Each run handles up to 12 scenes and takes about a minute; it saves every pick as it goes.
    It ends with `ASSETS NOT DONE ... run the same command again` -> run it again (fix CHECKs from this batch first if you want).
-   It ends with `ASSETS DONE` -> go to step 6. A `CHECK` you judged fine can stay.
+   It ends with `ASSETS DONE` -> go to step 8. A `CHECK` you judged fine can stay.
    To search one scene again: change its words and delete its `stockId`/`photoUrl`, then run assets.
-5b. **Look before you render - required when the user chose `visual`.** `npm run preview-scenes -- specs/<slug>.json` (tool: `video_preview_scenes`)
-   renders every scene as a still picture with its real media, design and captions, and contact sheets of 12 scenes;
-   with a visual review it also returns FOOTAGE sheets: each scene's video frame by frame (one row per scene) while it plays
-   (timing estimated, no voice, nothing final). Check each: right footage for the sentence? text readable, not cut off,
-   not covered by captions? Fix, then preview just those scenes again (`--scenes 3,7`). Tell the user the SHEET links so
-   they can look too. Open each SHEET / FOOTAGE picture with your file-reading tool to look at it. `npm run make` (and `video_make_video`)
-   refuses to start while a scene hasn't been looked at since it changed, and names the scenes to preview. Blind? Skip this step.
-6. **Make the video:**
+   **Do not approve media from this text report alone.** The user approves the picture in step 8.
+
+8. **Show every scene, one by one - the user approves each scene.**
+   ```
+   npm run preview-scenes -- specs/<slug>.json      (tool: video_preview_scenes)
+   ```
+   It renders every scene as a still picture with its real media, design and captions, plus contact sheets (12 scenes each).
+   With a visual review it also returns FOOTAGE sheets: each scene's video frame by frame while it plays.
+   - **Open every SHEET (and FOOTAGE) picture with your file-reading tool** and judge it yourself.
+   - **Give the user every SHEET / FOOTAGE link.** They must be able to see the same pictures.
+   - Then describe each scene in chat, compactly: scene number and id, its sentence, the exact media (title, source,
+     licence, id/code) and why it fits. Example:
+     `#3 03-stock - "Cats sleep in short bursts." - Pexels 19787248 "cat sleeping" (Pexels License) - matches the line.`
+   - Ask scene by scene: *"#1 ok? #2 swap the clip? #3 ok? ..."* or *"Do you approve all of these?"* Then **stop and wait**.
+   - Only after explicit yes:
+     `npm run approve -- specs/<slug>.json --scene 3 --scene 7`
+     (tool: `video_approve` with `scenes: "3,7"`), or `--all-scenes` / `all_scenes: true` **only** when the user said all.
+   - A scene the user rejects: change it, preview just those scenes again (`--scenes 3,7`), show the new picture and ask again.
+   - Any change to a scene (footage, text, design) or to the look voids that scene's approval automatically.
+   - If you can see images, the visual review still applies: open the pictures yourself, fix wrong clips/text, and never
+     approve a picture you did not look at. Blind? You still must show the links and get the user's approval.
+
+9. **Make the video:**
    ```
    npm run make -- specs/<slug>.json
    ```
-   It **starts the render in the background and returns in a few seconds** with `RENDERING STARTED ... about N min`.
+   `make` refuses until the script, the voice and **every scene** are approved (`npm run approve -- ...` shows what is missing).
+   If it says `NOT STARTED - approval gate`, show the user exactly what is still missing, ask, and record their answer;
+   do not try to bypass it.
+   When it starts, it **starts the render in the background and returns in a few seconds** with `RENDERING STARTED ... about N min`.
    (`FAILED: ...` instead? Do what it says, run the same command again.)
    Then **your turn is over**: tell the user the line it gives you and STOP.
    Do NOT run anything else: no status checks, no reading files in `outputs/`, no sleeping, no waiting loops.
@@ -162,10 +233,12 @@ What keeps the engine working (please keep these):
    notification when the video is ready (clicking it opens the video). That window is for the user, not you.
    **The user wants changes while it renders ("cancel and redo")?** Make the changes, then
    `npm run make -- specs/<slug>.json --restart`: it stops the running render and starts a new one.
+   Editing anything voids the matching approval, so show the new version and ask again before restarting.
    Only stop it (no new render): `npm run stop`.
-7. Only if you can see images, and only after the user says the video is done: `npm run preview -- <slug>`.
-8. When the user asks for the video: run `npm run status` once and paste its `VIDEO LINK:` line exactly as printed.
-9. The user wants a thumbnail (and/or a title + description)? Read `skills/thumbnail-skill.md` first and follow it.
+
+10. Only if you can see images, and only after the user says the video is done: `npm run preview -- <slug>`.
+11. When the user asks for the video: run `npm run status` once and paste its `VIDEO LINK:` line exactly as printed.
+12. The user wants a thumbnail (and/or a title + description)? Read `skills/thumbnail-skill.md` first and follow it.
 
 ## When the user asks "how long?", "progress?", "status?", "sup?"
 
