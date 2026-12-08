@@ -20,6 +20,19 @@ export async function renderPreview({ spec, scenes, outDir, stockMap = {}, log =
 
   log(`preview: preparing the engine (first time ~30-60 s)...`);
   const serveUrl = await bundle({ entryPoint: path.join(ENGINE, "src", "index.ts"), publicDir: path.join(ENGINE, "public") });
+  // the bundle is a full copy of the engine + public/ (7-8 GB) in %TEMP%: always delete it, even if a still fails
+  try {
+    return await renderFromBundle({ serveUrl, spec, scenes, outDir, stockMap, log, selectComposition, renderStill });
+  } finally {
+    try {
+      rmSync(serveUrl, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (e) {
+      log(`(could not delete the preview bundle ${serveUrl}: ${e.message})`);
+    }
+  }
+}
+
+async function renderFromBundle({ serveUrl, spec, scenes, outDir, stockMap, log, selectComposition, renderStill }) {
   const inputProps = { spec };
   const composition = await selectComposition({ serveUrl, id: "Video", inputProps });
 
