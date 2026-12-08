@@ -4,7 +4,7 @@
  *
  *   1. check     validate the spec (same rules as `npm run check`)
  *   2. pexels    find + download one Pexels VIDEO per "stock" scene
- *   3. voice     Kokoro in Node for English voices (no browser); snipsound in a browser for other languages
+ *   3. voice     Kokoro in Node for English + French voices (no browser); snipsound in a browser for other languages
  *   4. trim      cut leading/trailing silence with the npm FFmpeg (no Python)
  *   5. captions  word timings from the trimmed voice
  *   6. build     write the engine spec (shot length = voice length)
@@ -129,7 +129,7 @@ for (const d of [voDir, stockDir, videoDir, path.join(ROOT, "src", "generated"),
   await mkdir(d, { recursive: true });
 }
 const ffmpeg = ffmpegPath();
-// English Kokoro voices record in Node (no browser, no waiting for other videos); --snipsound forces the browser way
+// Kokoro voices (English, French ff_siwis) record in Node (no browser, no waiting for other videos); --snipsound forces the browser way
 const useKokoro = isKokoroVoice(spec.voice) && exists(path.join(WORKSPACE, "node_modules", "kokoro-js")) && !flags.has("--snipsound");
 
 // rough time budget per stage (seconds) -> % done + time left (npm run status)
@@ -1015,7 +1015,7 @@ await writeFile(
     "",
     ...Object.values(stockMap).map((c) => `- ${c.kind === "photo" ? "Photo" : "Video"}: ${c.title || `Pexels ${c.clipId}`}${c.creator ? ` by ${c.creator}` : ""}${c.kind === "photo" ? ` (licence: ${c.free ? c.license : "unknown"})` : ""} - ${c.pageUrl}`),
     "",
-    `Voiceover: snipsound (${spec.voice}, speed ${spec.speed})`,
+    `Voiceover: ${useKokoro ? "Kokoro-82M, local" : "snipsound"} (${spec.voice}, speed ${spec.speed})`,
     "",
   ].join("\n"),
 );

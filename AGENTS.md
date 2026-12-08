@@ -81,6 +81,7 @@ What keeps the engine working (please keep these):
    - `--seconds`: `45`, `90`, `1:30`, `180-240` or `3-4m` (a range uses the middle). Not said? 60 for vertical, 180 for YouTube.
    - `--facts "..."`: what your web search found (dates, numbers, names, where from). **Required** for news, recent events, people,
      products and games - `check` blocks those videos without it. Write the sentences from these facts only.
+   - Voice (`"voice"` in the spec): English `af_heart` (default, or any af_/am_/bf_/bm_ Kokoro voice) and French `ff_siwis` run fully offline. Other languages need the internet (snipsound in a browser).
    - `--vision` (required) and `--review`: from step 0. `--asked`: the questions you asked and the user's picks (saved in the spec as its brief).
    - `--subject "GTA 6"`: **always when the video is about one named thing** - a game, person, product, brand, film, city, event.
      Viewers must SEE it: half the footage becomes real `photo` scenes of it, photo searches include it automatically,

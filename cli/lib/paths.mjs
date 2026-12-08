@@ -11,9 +11,10 @@ export const ENGINE = path.join(WORKSPACE, "my-video");
 export const SPECS = path.join(WORKSPACE, "specs");
 export const OUTPUTS = path.join(WORKSPACE, "outputs");
 export const TTS = path.join(WORKSPACE, "tools", "tts", "snipsound", "snipsound-tts.js");
-// Kokoro English voices (af_heart...) run straight in Node - no browser; other voices use snipsound
+// Kokoro voices run straight in Node - no browser: English (af_heart...) and French (ff_siwis, pronounced by
+// espeak-ng in WASM). Other voices use snipsound. Keep in sync with KOKORO_LANG_VOICES in kokoro-tts.mjs.
 export const KOKORO_TTS = path.join(WORKSPACE, "tools", "tts", "kokoro", "kokoro-tts.mjs");
-export const isKokoroVoice = (v) => /^(af|am|bf|bm)_[a-z]+$/.test(String(v || ""));
+export const isKokoroVoice = (v) => /^(af|am|bf|bm)_[a-z]+$/.test(String(v || "")) || ["ff_siwis"].includes(String(v || ""));
 export const PEXELS = path.join(WORKSPACE, "tools", "pexels", "pexels-scraper.js");
 
 function resolveBin(pkg) {
