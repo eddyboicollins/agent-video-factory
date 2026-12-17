@@ -53,5 +53,5 @@ if (p.status === "done") {
 } else {
   const left = Math.max(0, (p.etaSeconds ?? 0) - ageSec);
   console.log(`STATUS ${p.slug}: ${p.percent}% done, ${fmtLeft(left)} (now: ${p.detail}, running ${mins} min)`);
-  console.log("AGENT: tell the user this line, then STOP. Do not check again on your own - a notification with the video appears when it's done.");
+  console.log("AGENT: tell the user this line. A running video_make_video job (video_job) reports progress and the VIDEO LINK by itself - use that when there is one, and never poll in a loop.");
 }

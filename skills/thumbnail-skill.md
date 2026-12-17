@@ -38,6 +38,10 @@ the video already uses — no new downloads, no AI images, no stock (unless the 
 
 Python/Pillow is NOT installed — don't depend on it.
 
+**Show every picture, not its path.** For each sheet or thumbnail you make, open it for the user with
+`browser.tabs.open({ path })` and keep the picture in your reply (see AGENTS.md, "Show the user the real thing"):
+`file:///` links open nothing on a phone.
+
 ## Workflow
 
 ### 1. Pick the concept from the video's angle

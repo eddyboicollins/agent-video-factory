@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ENGINE, ffmpegPath } from "./paths.mjs";
 import { run } from "./run.mjs";
+import { writeGallery } from "./gallery.mjs";
 
 const fileUrl = (p) => "file:///" + p.replace(/\\/g, "/").replace(/^\/+/, "");
 
@@ -90,13 +91,23 @@ async function renderFromBundle({ serveUrl, spec, scenes, outDir, stockMap, log,
     else log(`(contact sheet ${k + 1} failed: ${(r.err || "").trim().split("\n").pop()})`);
   }
 
+  const gallery = path.join(outDir, "gallery.html");
+  try {
+    writeGallery({ file: gallery, title: spec.title || "Storyboard", files, lines });
+    log(`gallery: ${gallery}`);
+  } catch (e) {
+    log(`(gallery page failed: ${e.message})`);
+  }
   return [
     `PREVIEW READY: ${files.length} of ${scenes.length} scene(s) as pictures (timing estimated from the words; nothing final was made).`,
     ...sheets.map((s, i) => `SHEET ${i + 1}: ${fileUrl(s)}`),
+    existsSync(gallery) ? `GALLERY: ${fileUrl(gallery)}` : "",
     `one picture per scene: ${fileUrl(outDir)}`,
     "",
     ...lines,
     "",
+    "",
+    "SHOW THEM: the pictures belong in your reply (attach or keep them), and the GALLERY page shows them all in order - open that with browser.tabs.open({ path }) too. Saying you opened it is not showing it.",
     "Look at every picture: right footage for the sentence? text readable, not covered, not cut off? design fits? Fix scenes, preview them again (--scenes 3,7), then make.",
   ].join("\n");
 }

@@ -132,7 +132,7 @@ if (!WORKER && !ASSETS && !PREVIEW && !VOICE && WORKFLOW) {
     const rel = path.relative(WORKSPACE, loaded.path).split(path.sep).join("/");
     console.log(`\nNOT STARTED - ${unseen.length} scene(s) were never shown as a picture since they last changed:`);
     console.log(unseen.slice(0, 40).join(", ") + (unseen.length > 40 ? ", ..." : ""));
-    console.log(`Run: npm run preview-scenes -- ${rel} --scenes ${unseen.slice(0, 40).join(",")}, then give the user the SHEET links and ask scene by scene.`);
+    console.log(`Run: npm run preview-scenes -- ${rel} --scenes ${unseen.slice(0, 40).join(",")}, then open every SHEET for the user (browser.tabs.open) and ask scene by scene.`);
     process.exit(1);
   }
 }
@@ -186,7 +186,7 @@ const useKokoro = isKokoroVoice(spec.voice) && exists(path.join(WORKSPACE, "node
 NOT STARTED - the user chose to have every scene looked at before rendering, and ${left.length} scene(s) were not previewed since they last changed:`);
         console.log(left.slice(0, 40).join(", ") + (left.length > 40 ? ", ..." : ""));
         console.log(`Run: npm run preview-scenes -- ${rel} --scenes ${left.slice(0, 40).join(",")}`);
-        console.log("Open every SHEET and FOOTAGE picture it prints with your file-reading tool, fix what is wrong, then make again.");
+        console.log("Keep the SHEET/FOOTAGE pictures in your reply for the user and open the GALLERY page in the app, fix what is wrong, then make again.");
         process.exit(1);
       }
     }
@@ -220,7 +220,8 @@ NOT STARTED - the user chose to have every scene looked at before rendering, and
     await writeFile(progFile, JSON.stringify({ slug, status: "running", percent: 0, etaSeconds: minutes * 60, step: "pexels", detail: "starting", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, null, 2));
     // a live progress window for the person (bar, current step, time left) - the agent never reads it
     let windowOpened = false;
-    if (process.platform === "win32" && !flags.has("--no-window") && process.env.VIDEO_WINDOW !== "0") {
+    // no window by default: the render is a job the agent follows (progress.json). --window / VIDEO_WINDOW=1 brings it back.
+    if (process.platform === "win32" && !flags.has("--no-window") && (flags.has("--window") || process.env.VIDEO_WINDOW === "1")) {
       try {
         const watch = path.join(WORKSPACE, "cli", "watch.mjs");
         spawn("cmd.exe", ["/d", "/c", `start "Video render" "${process.execPath}" "${watch}" ${slug}`], {
@@ -237,12 +238,11 @@ NOT STARTED - the user chose to have every scene looked at before rendering, and
     }
     console.log(`\nRENDERING STARTED in the background: "${spec.title}", about ${minutes} min.`);
     if (windowOpened) console.log("A progress window opened for the user (current step, time left).");
-    else console.log(`The user can watch progress in a terminal with: npm run watch -- ${slug}`);
+    else console.log(`No window: progress is in outputs/${slug}/progress.json - the agent reads it with video_status / video_job (npm run watch opens a window if the user wants one).`);
     console.log(`A desktop notification will pop up when the video is ready (click it to open the video).`);
     console.log("");
-    console.log(`AGENT: you are DONE for now. Tell the user exactly: "Rendering in the background, about ${minutes} min${windowOpened ? " - progress is in the Video render window" : ""}. You'll get a notification with the video when it's ready."`);
-    console.log("Then STOP. Do not run any more commands, do not read files, do not sleep, do not check progress.");
-    console.log("Only if the user asks later: run `npm run status` once (it prints the VIDEO LINK when done).");
+    console.log(`AGENT: you are DONE starting it. Tell the user roughly: "Rendering in the background, about ${minutes} min${windowOpened ? " - progress is in the Video render window" : " - I can fetch the link when it is done"}. You'll get a notification when it is ready."`);
+    console.log("Then stop: no polling loops, no sleeping. You can keep talking or do other work; get the result later with video_job (the render job) or run `npm run status` once when the user asks.");
     process.exit(0);
   }
 

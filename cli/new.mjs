@@ -196,6 +196,6 @@ console.log(`  2. npm run check -- ${rel}     (fix every SPEC ERRORS line; npm r
 console.log(`  3. npm run script -- ${rel}    (paste the script in chat; ask approve or change; only after yes: npm run approve -- ${rel} --script)`);
 console.log(`  4. npm run voice -- ${rel}     (give the user the VOICE PREVIEW link; ask; only after yes: npm run approve -- ${rel} --voice)`);
 console.log(`  5. npm run assets -- ${rel}    (about a minute per run; run it again until it says ASSETS DONE)`);
-console.log(`  6. npm run preview-scenes -- ${rel}   (give the user every SHEET link, ask scene by scene; only after yes: npm run approve -- ${rel} --scene 3)`);
+console.log(`  6. npm run preview-scenes -- ${rel}   (open every SHEET for the user - browser.tabs.open - and keep the pictures in the chat, then ask scene by scene; only after yes: npm run approve -- ${rel} --scene 3)`);
 if (review === "visual") console.log(`     REVIEW: visual - also open every FOOTAGE sheet yourself; fix wrong clips and preview those scenes again with --scenes 3,7`);
-console.log(`  7. npm run make -- ${rel}      (refuses until script + voice + every scene are approved; returns at once, tell the user and stop)`);
+console.log(`  7. npm run make -- ${rel}      (refuses until script + voice + every scene are approved; starts a background job - tell the user the rough time, then video_job gives the progress and the VIDEO LINK)`);

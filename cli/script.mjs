@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadSpec } from "./lib/spec.mjs";
+import { describeShot, hasMedia } from "./lib/media.mjs";
 import { WORKSPACE } from "./lib/paths.mjs";
 
 const arg = process.argv.slice(2).find((a) => !a.startsWith("--"));
@@ -31,15 +32,8 @@ const words = spec.scenes.reduce((n, s) => n + String(s.say || "").split(/\s+/).
 const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const shape = spec.height > spec.width ? "9:16" : "16:9";
 
-const shot = (s) => {
-  if (s.clip) return `web clip ${s.clip}`;
-  if (s.ai) return `AI image: ${s.ai}`;
-  if (s.type === "photo") return `real photo: ${s.photo || "?"}${s.photoUrl ? ` [${s.photoUrl}]` : "  [not picked yet]"}`;
-  if (s.type === "stock") return `Pexels video: "${s.query || "?"}"${s.stockId ? ` [id ${s.stockId}]` : "  [not picked yet]"}`;
-  if (s.type === "block") return `motion block: ${s.block || "?"}`;
-  if (s.type === "html") return "custom HTML design";
-  return `design screen: ${s.type}`;
-};
+// what the viewer actually gets: source, seconds, and what the source says there - never a bare code
+const shot = (s) => describeShot(s);
 
 const onScreen = (s) => {
   if (s.headline) return s.headline;
@@ -53,26 +47,31 @@ const onScreen = (s) => {
   return "";
 };
 
+// one markdown table: the user reads the script as rows, not as a wall of headings
+const cell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").trim();
+
 const out = [
   `SCRIPT - ${spec.title}`,
   `${rel} | ${shape} | voice ${spec.voice} | ${spec.scenes.length} scenes | ${words} words | ~${mmss(words / 2.6)} of speech`,
   `Source mix: ${raw.source || raw.brief || "NOT RECORDED - ask the user (stock only / stock + photos / web clips + stock + photos + motion)"}`,
+  ...(spec.scenes.some(hasMedia)
+    ? [`MEDIA ALREADY PICKED for ${spec.scenes.filter(hasMedia).length} scene(s) - the Shot column names each source. To SEE them: video_preview_scenes, then show the sheets and the GALLERY before asking about the script.`]
+    : []),
   "",
+  "| # | Scene | ~time | Shot (what you see) | Line (spoken) | On screen |",
+  "|---|---|---|---|---|---|",
 ];
 spec.scenes.forEach((s, i) => {
   const n = String(i + 1).padStart(2, "0");
   const est = Math.max(1.5, String(s.say || "").split(/\s+/).filter(Boolean).length / 2.6 + 0.3);
-  out.push(`${n}  ${s.id}  ~${est.toFixed(1)}s  [${s.type}]`);
-  out.push(`    SAY   ${s.say || "(missing)"}`);
-  out.push(`    SHOT  ${shot(s)}`);
-  const screen = onScreen(s);
-  if (screen) out.push(`    TEXT  ${screen}`);
-  out.push("");
+  out.push(`| ${n} | ${cell(s.id)} | ~${est.toFixed(1)}s | ${cell(shot(s))} | ${cell(s.say || "(missing)")} | ${cell(onScreen(s))} |`);
 });
 out.push(
+  "",
   "---",
-  "Hand this to the user and ask: approve the script, or change which lines?",
+  "Paste this table in chat exactly as printed (do not re-type it as headings + quotes). Then ask with the ask tool:",
+  "approve the script, or change which lines?",
   "Only after they say yes: npm run approve -- " + rel + " --script",
-  "If they change anything: edit the say lines, run this again, show them the new script, ask again.",
+  "If they change anything: edit the say lines, run this again, show the new table, ask again.",
 );
 console.log(out.join("\n"));

@@ -57,6 +57,10 @@ npm run approve -- specs/<slug>.json --scene 3 --scene 7
 npm run make -- specs/<slug>.json
 ```
 
+**Show, don't just link:** every picture an agent makes for you is attached **in the chat as an image** - the tools attach it, so a phone can tap and zoom it - and opened in the app too (file panel / audio player, via the browser tabs tool). `npm run preview-scenes` also writes `outputs/<slug>/preview/gallery.html`: every scene picture, in order, on one scrollable page. A reply that only says "I opened the sheet" shows nothing and fails the gate.
+
+**Questions come as clickable options:** the agent asks with OpenCode's ask tool, not with a wall of text - one or two sentences, then the card (angle, length, source mix, tone, approvals).
+
 **Nothing goes blind:** the script, the full voiceover and every scene are shown and approved before the render.
 `make` refuses until all three are recorded; editing a line/voice/scene voids that approval automatically.
 
@@ -72,21 +76,21 @@ Output: `outputs/<slug>/video/<slug>-<w>x<h>.mp4`. Try it right away with `npm r
 | `npm run pexels -- "words"` | text list of 20 real Pexels videos (id, length, size, title, tags) - pick one with `"stockId"` |
 | `npm run images -- "what the photo shows"` | text list of real photos (Wikimedia, Openverse, Archive, web) with size, licence, description, url - pick one with `"photoUrl"` |
 | `npm run assets -- specs/x.json` | finds + checks media for every scene, prints a report, writes the picks into the spec (required before make) |
-| `npm run scenes -- specs/x.json` | one line per scene: position, id, type, sentence, media picked or not |
+| `npm run scenes -- specs/x.json` | a markdown table per scene: position, id, type, sentence, on-screen text, and where its footage comes from (a clip = which video, which seconds, what is said there) |
 | `npm run check -- specs/x.json` | lists every spec problem, one line each, with the fix |
-| `npm run script -- specs/x.json` | the whole script (every line + what each shot shows) to hand to the user before any voice |
+| `npm run script -- specs/x.json` | the whole script as a markdown table (every line + what each shot shows) to paste to the user before any voice |
 | `npm run voice -- specs/x.json` | records only the voiceover and merges it to `outputs/<slug>/voice-full.mp3` for the user to hear |
 | `npm run approve -- specs/x.json --script\|--voice\|--scene 3\|--all-scenes` | records the user's explicit approval; prints what is still missing (no flags = status) |
-| `npm run make -- specs/x.json` | checks, then renders in the background (Pexels → voice → captions → render → verify) and pops a desktop notification when done. `--foreground` waits instead |
+| `npm run make -- specs/x.json` | checks, then renders in the background (Pexels → voice → captions → render → verify) and pops a desktop notification when done. The agent tracks it as a background job (`video_make_video` → `video_job`), with no terminal window. `--foreground` waits instead, `--window` opens the progress window |
 | `npm run status` | % done + time left of the video being made, or its link when done |
 | `npm run webvideos -- "words" [--site youtube\|tiktok\|x\|facebook\|instagram]` | real web videos with a CODE each (or a CODE/link: its details) |
 | `npm run transcribe -- V7K2Q [--find "words"]` | what is said, with times (captions; optional local Whisper if `@huggingface/transformers` is installed) |
 | `npm run shots -- <C7K2Q|V7K2Q|link|pexels id|file> [--from 1:05 --to 1:40]` | watch a video as pictures: one frame per shot, on a sheet with times (for agents that can see) |
 | `npm run cut -- V7K2Q --from 1:05 --to 1:11 [--aspect 9:16] [--area center\|x,y,w,h]` | a silent clip (max 60 s) -> use as `"clip": "C7K2Q"` in a stock scene. Downloads via [yt-dlp](https://github.com/yt-dlp/yt-dlp), fetched into `tools/bin` on first use. Respect the source's rights. |
 | `npm run ai-image -- "prompt" [--aspect 9:16|16:9]` | an AI image (FLUX.1-schnell on Hugging Face, backup Pollinations; no key) -> `"ai": "A7K2Q"` in a scene |
-| `npm run preview-scenes -- specs/<slug>.json [--scenes 3,7]` | every scene as a still picture before rendering (real media, design, captions; timing estimated, no voice) + contact sheets in `outputs/<slug>/preview/` |
+| `npm run preview-scenes -- specs/<slug>.json [--scenes 3,7]` | every scene as a still picture before rendering (real media, design, captions; timing estimated, no voice) + contact sheets and a scrollable `gallery.html` in `outputs/<slug>/preview/` |
 | `npm run stop` | stops the background render; `make ... --restart` stops it and renders again with the current spec |
-| `npm run watch` | live progress window for people (bar, step, time left); `make` opens it by itself on Windows (`--no-window` to skip) |
+| `npm run watch` | live progress window for people (bar, step, time left) - optional now: `make` opens no window, progress lives in `outputs/<slug>/progress.json` (agents read it with `video_status` / `video_job`; `make --window` opens the window) |
 | `npm run verify -- <slug>` | plain-text checks: resolution, duration, audio, loudness, captions, clips |
 | `npm run preview -- <slug>` | one still per scene + contact sheet (for models that can see) |
 | `npm run frame -- <slug> <scene-id> [sec]` | one PNG of a scene at a given second (models with vision) |

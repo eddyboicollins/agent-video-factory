@@ -9,8 +9,8 @@ If you CAN see images (the vision test proves it), you can also look at every sc
 Nothing is rendered until you have checked every scene's media (`npm run assets`).
 
 **NOTHING GOES BLIND - the user approves everything.** Every video has five gates and you stop at each one:
-**source mix -> script -> voice -> every scene -> render**. Show the real thing in chat (the script text, a file link,
-the picture links), ask, and wait for an explicit yes. Never approve on the user's behalf, never pick media silently,
+**source mix -> script -> voice -> every scene -> render**. Show the real thing (the script text, the pictures in the
+chat and opened in the app, the voice file), ask, and wait for an explicit yes. Never approve on the user's behalf, never pick media silently,
 never skip a gate. If you change anything after an approval, that approval is void: show the new version and ask again.
 `npm run make` refuses until the script, the voice and every scene are approved.
 
@@ -26,16 +26,16 @@ commands and instead of editing the JSON file - same steps, safer:
 | look & design | `video_update_video` (look, accent, design, title) |
 | 3. check | `video_check` until SPEC OK |
 | 4. script gate | `video_script` -> paste the whole script in chat -> ask approve or change -> `video_approve` (`script: true`) ONLY after the user's explicit yes |
-| 5. voice gate | `video_voice` -> give the user the `VOICE PREVIEW` link -> ask -> `video_approve` (`voice: true`) ONLY after their explicit yes |
+| 5. voice gate | `video_voice` -> open the `VOICE PREVIEW` file for the user and give its link (see "Show the user the real thing") -> ask -> `video_approve` (`voice: true`) ONLY after their explicit yes |
 | 6. pick media yourself | `video_search_videos` (then set `stockId`), `video_search_photos` (then set `type: photo` + `photoUrl` = the CODE it prints, e.g. `PW4ZN`; it is checked at once) |
 | real footage from the web | `video_search_web_videos` (YouTube, TikTok, X, Facebook, Instagram -> CODE like `V7K2Q`) -> `video_transcribe` (what is said, with times; `find` jumps to words) -> `video_cut_clip` (from-to, optional crop `area` -> CODE like `C7K2Q`) -> `video_update_scene` with `{"clip": "C7K2Q"}` |
 | watch a video (visual review only) | `video_watch` - any video as pictures: a web video (whole, or from/to), a cut clip, a Pexels id, or a scene - one frame per shot with its time. Find the right moment before cutting; check each pick shows what its sentence says |
 | AI image (only for things that don't exist for real) | `video_ai_image` (prompt -> CODE like `A7K2Q`, ~15-45 s) -> `video_update_scene` with `{"ai": "A7K2Q"}` |
 | 7. media check | `video_find_media` (runs until all scenes are done; then handle CHECK lines) |
-| 8. scene approval | `video_preview_scenes` -> give the user every SHEET link -> ask scene by scene -> `video_approve` (`scenes: "3,7"`, or `all_scenes: true` only if they said all). `video_make_video` refuses scenes nobody previewed since they changed |
-| 9. render | `video_make_video` (refuses until script + voice + every scene are approved) -> tell the user its line and STOP |
+| 8. scene approval | `video_preview_scenes` -> open every SHEET in the app and keep the pictures in the chat (see "Show the user the real thing") -> ask scene by scene -> `video_approve` (`scenes: "3,7"`, or `all_scenes: true` only if they said all). `video_make_video` refuses scenes nobody previewed since they changed |
+| 9. render | `video_make_video` (refuses until script + voice + every scene are approved) -> it starts as a background job (`JOB Jn`): tell the user the rough time, keep working, then `video_job` gives the % and the VIDEO LINK. No terminal window |
 | user wants it redone while rendering | make the changes, then `video_make_video` with `restart: true` (stops the old render, starts the new one) · just stop it: `video_stop_render` |
-| long tools run as background jobs | a tool that takes more than ~20 s answers `JOB J3 STARTED` and keeps running: keep talking to the user, then `video_job` (job id) for the result - never guess it. `video_jobs` lists them, `video_cancel_job` stops one. Its spec is locked while `video_find_media` runs |
+| long tools run as background jobs | every slow tool (find media, preview, check, voice, cut, transcribe, watch, AI image, brand, and the render) can run in the background: add `background: true` to start it at once, or it turns into a job by itself after ~20 s. Keep talking or take a break, then `video_job` (job id) for its progress and result - never guess it. `video_jobs` lists them, `video_cancel_job` stops one. Its spec is locked while `video_find_media` runs |
 | when asked | `video_status` (progress or VIDEO LINK) · `video_brand_kit` (product videos) · `video_look_at_scene` (only if you can see images) |
 
 Without those tools, use the `npm run` commands below.
@@ -46,8 +46,19 @@ You are smart - use your judgment and every tool you have (web search, fetching 
 The steps below are a good default path, not a cage. What matters is what the user asked for.
 
 - **The user comes first.** If the user says *wait*, *stop*, *hold on*, *no*, or asks something: stop, answer them, and wait until they say go on.
+- **Ask with the ask tool. Never ask in chat.** Every question for the user - angle, length, platform, source mix, tone,
+  review mode, a script/voice/scene approval, "which one?" - goes through your client's question tool: `ask` in OpenCode
+  (it may be listed as `question`; if it is not in your list, find it with `search("ask")` before asking anything).
+  Clickable options, your pick first, 2-4 questions per round. **Never write a numbered or bulleted option list as chat
+  text, and never end with "let me know your picks":** that saturates the chat with a menu nobody can click. One or two
+  sentences of context, then the ask card - no essays, no recaps, no repeating the options in prose. No ask tool in your
+  client at all (a headless TUI)? Ask ONE short question per message, never a menu.
+- **Lists are tables.** The script, the scene list, the media picks and the timings go to the user as a markdown table
+  (one row per scene: #, ~time, shot/media, spoken line) - never one heading per scene with the line quoted under it,
+  never a bullet wall. The tools already print tables: paste them exactly as printed, do not re-type or re-format them.
 - **Nothing goes blind.** Every stage is shown and approved: source mix, script, merged voiceover, each scene, then render.
-  Show the real thing (script text, file link, picture links), ask a concrete question, and wait. Never decide an approval
+  Show the real thing (script text, the pictures opened in the app and kept in the chat, the voice file), ask a concrete
+  question, and wait. Never decide an approval
   for the user, never auto-pick media without showing it, never render because "it is probably fine". If you change
   anything after an approval, that approval is void: show the new version and ask again. `make` enforces it.
 - **The user's own material comes first.** They gave you a video link? The footage comes from THAT video: transcribe it,
@@ -61,8 +72,33 @@ The steps below are a good default path, not a cage. What matters is what the us
 What keeps the engine working (please keep these):
 - Don't edit `my-video/`, `tools/` or `cli/` - that's the engine. Your files are `specs/<slug>.json` and `specs/scenes/*.html`.
 - Keep the built-in voice (Kokoro / snipsound) and the captions. Make videos with this repo's tools, not other video tools.
-- After `make`, the render runs in the background: tell the user and stop - don't poll it. The user gets a window and a notification.
+- After `make`, the render runs as a background job: tell the user and stop - don't poll it. You get progress and the link later with `video_job` (or `video_status`), the user gets a notification. No terminal window pops up.
 - Ask before installing software or deleting things.
+
+## Show the user the real thing (a link is not showing)
+
+**Saying you opened a picture is not showing it.** “I have opened the sheet in the in-app browser (outputs/...)”
+shows the user nothing - they cannot see your tab from the chat, and a phone cannot open a `file:///` link at all. If your
+reply talks about footage, sheets or a voice file, the picture or the audio has to be **in that reply**, or you have shown
+nothing. Never write a sentence that claims the user can see something you did not attach.
+
+Every picture you produce - preview `SHEET`s, the `GALLERY` page, `FOOTAGE` sheets, `video_watch` sheets, `npm run frame`
+stills, brand screenshots, thumbnails - and the `VOICE PREVIEW` mp3 is shown in **both** ways:
+
+1. **In the chat (this is the one that counts).** The `video_*` tools attach their pictures as images: they are already in
+   the conversation, so keep them in your reply - that is what a phone taps and zooms. If a tool printed only a path
+   (`SHEET: file:///...`, `GALLERY: file:///...`, `THUMB: file:///...`), read that file with your file-reading tool so the
+   picture lands in the chat, once per picture. If your model or client cannot render images at all, say so in one plain
+   sentence (“I cannot put images in this chat”) and give the exact paths - do not pretend.
+2. **In the app.** `browser.tabs.open({ path: "outputs/<slug>/preview/gallery.html" })` opens the file for the person
+   (images and video in the file panel, audio with a player, the gallery as a scrollable page). One call per file, path
+   relative to the repo or absolute. Tool not in your list? Find it with `search("browser.tabs.open")`. No browser
+   connected? Say that in one line and rely on 1.
+3. **Then write:** which picture shows what, what to look at, and the question to answer. Spell the path out as text so the
+   user can find it later.
+
+Do this at every gate (voice preview, scene sheets, footage, brand screenshots, final stills). A gate answered with
+`file:///` links alone, or with “I opened it” and no picture, fails: show it again properly.
 
 ## Steps
 
@@ -73,9 +109,10 @@ What keeps the engine working (please keep these):
    `--vision none` (fine: the video is made from text alone, nothing slows down). `npm run new` refuses to start without it.
    If you CAN see, add one question to your round: *"Should I look at every scene as a picture before rendering? Slower and more
    tokens, but catches wrong footage and bad text."* -> pass the user's pick as `--review visual` or `--review blind` (tool: `review`).
-   **ALWAYS ask the user first - every new video, no exceptions.** Use your question tool (the one that shows
-   clickable options; in opencode it is `question`). One round, 2-4 short questions, each with 2-4 options and your
-   recommended pick first:
+   **ALWAYS ask the user first - every new video, no exceptions.** The questions go through your client's question
+   tool (`ask` in OpenCode, sometimes listed as `question`): one round, 2-4 short questions, 2-4 options each, your
+   recommended pick first. **Do not write the questions or the options as chat text** - no "1. Angle / Hook:" list,
+   no "let me know your picks". If you catch yourself typing one, delete it and call the tool. Ask about:
    - the angle/hook (2-3 concrete angles for THIS topic);
    - length and platform (45s TikTok / 60s Shorts / 3 min YouTube...);
    - **source mix - offer all possibilities, your recommendation first:**
@@ -129,9 +166,9 @@ What keeps the engine working (please keep these):
    ```
    npm run script -- specs/<slug>.json        (tool: video_script)
    ```
-   It prints the whole script: every spoken line, what each shot shows, the source mix, word count and rough length.
-   **Paste the script in chat - not a summary, not "the script is ready".** Ask:
-   *"Approve this script, or change which lines?"* Then **stop and wait**.
+   It prints the whole script as a markdown table: every spoken line, what each shot shows, the source mix, word count,
+   rough length. **Paste that table in chat unchanged** - not a summary, not "the script is ready", and never re-typed as
+   headings with quoted lines. Then ask with the ask tool ("Approve script" / "Request changes"). Then **stop and wait**.
    - Only after the user's explicit yes:
      `npm run approve -- specs/<slug>.json --script` (tool: `video_approve` with `script: true`).
    - They want changes? Edit the `say` lines, run `npm run script` again, show the new version, ask again.
@@ -145,7 +182,9 @@ What keeps the engine working (please keep these):
    It prints:
    - `VOICE PREVIEW: [Play the full voiceover](file:///...)`
    - `SCRIPT: ...` and `TIMING: ...` (every line with its time).
-   **Give the user the VOICE PREVIEW link** (and the timing link) and ask: *"Does the voice sound right - pacing, pronunciation, tone?"*
+   **Open the VOICE PREVIEW file for the user and give its link** - `browser.tabs.open({ path: "outputs/<slug>/voice-full.mp3" })`
+   gets a player, see "Show the user the real thing" - with the timing link, and ask:
+   Ask with the ask tool (not as chat text): "Sounds right" / "A line needs changing" / "Change the pacing".
    Then **stop and wait**.
    - Only after their explicit yes: `npm run approve -- specs/<slug>.json --voice` (tool: `video_approve` with `voice: true`).
    - Something off? Edit that scene's `say` line, run `npm run voice` again (only changed lines are re-recorded), give the new link, ask again.
@@ -202,21 +241,26 @@ What keeps the engine working (please keep these):
    ```
    npm run preview-scenes -- specs/<slug>.json      (tool: video_preview_scenes)
    ```
-   It renders every scene as a still picture with its real media, design and captions, plus contact sheets (12 scenes each).
-   With a visual review it also returns FOOTAGE sheets: each scene's video frame by frame while it plays.
+   It renders every scene as a still picture with its real media, design and captions, plus contact sheets (12 scenes each)
+   and a `GALLERY` page with every picture in order. With a visual review it also returns FOOTAGE sheets: each scene's
+   video frame by frame while it plays. The pictures come back attached as images - keep them in your reply.
    - **Open every SHEET (and FOOTAGE) picture with your file-reading tool** and judge it yourself.
-   - **Give the user every SHEET / FOOTAGE link.** They must be able to see the same pictures.
+   - **Show the user the same pictures**: keep the attached images in your reply and open the `GALLERY` page (and any sheet
+     it did not attach) with `browser.tabs.open({ path })`, with the path written out - see "Show the user the real thing".
+     Links alone are not enough, and neither is a sentence saying you opened them.
    - Then describe each scene in chat, compactly: scene number and id, its sentence, the exact media (title, source,
      licence, id/code) and why it fits. Example:
      `#3 03-stock - "Cats sleep in short bursts." - Pexels 19787248 "cat sleeping" (Pexels License) - matches the line.`
-   - Ask scene by scene: *"#1 ok? #2 swap the clip? #3 ok? ..."* or *"Do you approve all of these?"* Then **stop and wait**.
+   - Ask with the ask tool (never as a chat menu): "Approve all N scenes" / "Some need changes (I will name them)" /
+     "Re-preview scene 7". Then **stop and wait**.
    - Only after explicit yes:
      `npm run approve -- specs/<slug>.json --scene 3 --scene 7`
      (tool: `video_approve` with `scenes: "3,7"`), or `--all-scenes` / `all_scenes: true` **only** when the user said all.
    - A scene the user rejects: change it, preview just those scenes again (`--scenes 3,7`), show the new picture and ask again.
    - Any change to a scene (footage, text, design) or to the look voids that scene's approval automatically.
    - If you can see images, the visual review still applies: open the pictures yourself, fix wrong clips/text, and never
-     approve a picture you did not look at. Blind? You still must show the links and get the user's approval.
+     approve a picture you did not look at. Blind? You still must show every picture (opened in the app and in the chat)
+     and get the user's approval.
 
 9. **Make the video:**
    ```
@@ -225,12 +269,13 @@ What keeps the engine working (please keep these):
    `make` refuses until the script, the voice and **every scene** are approved (`npm run approve -- ...` shows what is missing).
    If it says `NOT STARTED - approval gate`, show the user exactly what is still missing, ask, and record their answer;
    do not try to bypass it.
-   When it starts, it **starts the render in the background and returns in a few seconds** with `RENDERING STARTED ... about N min`.
-   (`FAILED: ...` instead? Do what it says, run the same command again.)
-   Then **your turn is over**: tell the user the line it gives you and STOP.
-   Do NOT run anything else: no status checks, no reading files in `outputs/`, no sleeping, no waiting loops.
-   The user sees a "Video render" window with the current step and time left, and gets a desktop
-   notification when the video is ready (clicking it opens the video). That window is for the user, not you.
+   It starts the render as a **background job** and answers `JOB Jn STARTED ... about N min` (or `NOT STARTED ...` /
+   `FAILED ...`: do what it says, then make again). There is no "Video render" terminal window any more.
+   - Tell the user it is rendering, with the rough time, then keep talking or take a break - no polling loop, no sleeping.
+   - When you need it: `video_job` (job id) gives the %, the current step, and when the render is done the
+     **VIDEO LINK**. `video_status` says the same from the shell. Never guess the link: ask the job.
+   - Done? Show the video (open it for the user with `browser.tabs.open` on desktop, and give the link), then ask what is next.
+   - The user also gets a desktop notification with the video when it is ready.
    **The user wants changes while it renders ("cancel and redo")?** Make the changes, then
    `npm run make -- specs/<slug>.json --restart`: it stops the running render and starts a new one.
    Editing anything voids the matching approval, so show the new version and ask again before restarting.

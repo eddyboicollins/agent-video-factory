@@ -14,9 +14,11 @@ import { checkVision, markSeen, newVisionTest, unseenScenes } from "./lib/vision
 import { approvalReport, approvalState, approve as recordApprovals, resetApprovals } from "./lib/approvals.mjs";
 import { downloadImage } from "../tools/images/images.js";
 import { notify } from "./lib/notify.mjs";
+import { imageBlocks, picturePaths, withPictures } from "./lib/pictures.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SPECS = path.join(ROOT, "specs");
+const OUTPUTS = path.join(ROOT, "outputs");
 
 // ------------------------------------------------------------------ helpers
 // Every tool call runs in its own context, so when the user presses stop (MCP "notifications/cancelled")
@@ -95,13 +97,7 @@ const toToolHints = (text) =>
     .replace(/npm run ai-image -- /g, "video_ai_image ")
     .replace(/"clip" on a stock scene/g, '"clip" with video_update_scene on a stock scene');
 
-/** Text + the small picture a script printed as "THUMB: file:///..." (the user sees it, and so does an agent with vision). */
-function withThumb(text) {
-  const m = text.match(/(?:THUMB|SHEET): file:\/\/\/(\S+)/);
-  const f = m && m[1];
-  if (!f || !existsSync(f)) return text;
-  return [{ type: "text", text }, { type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }];
-}
+
 
 function specFile(spec) {
   const p = resolveSpecPath(String(spec || "")) || resolveSpecPath(path.join("specs", `${String(spec || "").replace(/\.json$/, "")}.json`));
@@ -141,6 +137,7 @@ const BACKGROUND = {
   brand_kit: {},
   search_web_videos: {},
   voice: {},
+  make_video: {}, // the render: the job follows progress.json and hands over the VIDEO LINK
 };
 const jobs = new Map(); // "J3" -> job
 let jobSeq = 0;
@@ -187,7 +184,8 @@ function startJob(tool, args, title) {
     .finally(() => {
       job.ended = Date.now();
       // finished while the model was busy with something else: tell the user (the model only learns it when asked)
-      if (!job.waiting && job.state !== "cancelled") notify(`Video tool: ${job.title} ${job.state === "done" ? "finished" : "failed"}`, `Job ${job.id} - ask the agent for the result.`);
+      // the render announces itself ("Video ready", click opens the video): no second balloon for it
+      if (!job.waiting && job.state !== "cancelled" && job.tool !== "make_video") notify(`Video tool: ${job.title} ${job.state === "done" ? "finished" : "failed"}`, `Job ${job.id} - ask the agent for the result.`);
     });
   jobs.set(job.id, job);
   return job;
@@ -249,6 +247,32 @@ const sceneSummary = (file, i) => {
     .filter(Boolean)
     .join("\n");
 };
+
+/** Follow outputs/<slug>/progress.json until the render ends; the job's tail carries live progress. */
+async function followRender(slug, head) {
+  const file = path.join(OUTPUTS, slug, "progress.json");
+  const job = callContext.getStore()?.job;
+  const started = Date.now();
+  for (let i = 0; i < 2400; i++) {
+    if (isCancelled()) return `${head}\n\n(stopped - the render was left running; video_stop_render stops it)`;
+    let p = null;
+    try {
+      p = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      /* no progress yet */
+    }
+    if (p) {
+      if (job) job.tail = `render ${p.slug}: ${p.percent}% (${p.detail}) - ${p.status}`;
+      if (p.status === "done")
+        return `${head}\n\nRENDER DONE (${elapsed(Date.now() - started)}): the video is ready.\nVIDEO LINK: [Open the video](${p.link})\nShow the user the link (open the file for them with browser.tabs.open({ path }) on desktop) and ask what they want next.`;
+      if (p.status === "failed")
+        return `${head}\n\nRENDER FAILED at ${p.step} - ${p.detail}\nFix what it names, then call video_make_video again: finished work is reused.`;
+      if (p.status === "cancelled") return `${head}\n\nRENDER STOPPED at ${p.percent}%. Call video_make_video again when the user wants a new render.`;
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return `${head}\n\nStill rendering after 2 h. Check with video_status, or stop it with video_stop_render.`;
+}
 
 // ------------------------------------------------------------------ tools
 const str = (description, extra = {}) => ({ type: "string", description, ...extra });
@@ -355,7 +379,7 @@ const TOOLS = [
   {
     name: "script",
     description:
-      "Step 2a - the SCRIPT GATE. Prints the whole script (every spoken line + what each shot shows + the footage mix) BEFORE any voice exists. Paste it in chat for the user, then ask: approve the script, or change which lines? Do NOT call video_voice or video_find_media first. If they want changes, edit the say lines and call video_script again. Only after their explicit yes: video_approve with script: true.",
+      "Step 2a - the SCRIPT GATE. Prints the whole script (every spoken line + what each shot shows + the footage mix) as a markdown TABLE, BEFORE any voice exists. Paste that table in chat unchanged - never re-type it as headings or quotes - then ask with the ask tool: approve the script, or change which lines? Do NOT call video_voice or video_find_media first. If they want changes, edit the say lines and call video_script again. Only after their explicit yes: video_approve with script: true.",
     inputSchema: { type: "object", properties: { spec: specArg }, required: ["spec"] },
     run: async ({ spec }) => toToolHints((await runScript("cli/script.mjs", [specFile(spec)], { timeoutMs: 2 * 60 * 1000 })).out),
   },
@@ -641,13 +665,13 @@ const TOOLS = [
       const args = [video, "--from", String(from), "--to", String(to), "--aspect", shape];
       if (area) args.push("--area", area);
       const text = toToolHints((await runScript("cli/cut.mjs", args, { timeoutMs: 5 * 60 * 1000 })).out);
-      return withThumb(text);
+      return await withPictures(text);
     },
   },
   {
     name: "watch",
     description:
-      'Only when the user chose a visual review (you passed the vision test): watch any video as pictures before it goes in the video - one frame per shot (when the picture changes), at least one every 3 s, on one sheet with the time of each frame. "video": a cut clip (C7K2Q), a web video (V7K2Q or link; whole video, or from/to), a Pexels id, or a scene id of the spec (what that scene plays). Use it to find the right moment before video_cut_clip, and to check every clip/Pexels pick shows what its sentence says.',
+      'The sheet comes back as a picture: open it for the user with browser.tabs.open({ path }) as well. Only when the user chose a visual review (you passed the vision test): watch any video as pictures before it goes in the video - one frame per shot (when the picture changes), at least one every 3 s, on one sheet with the time of each frame. "video": a cut clip (C7K2Q), a web video (V7K2Q or link; whole video, or from/to), a Pexels id, or a scene id of the spec (what that scene plays). Use it to find the right moment before video_cut_clip, and to check every clip/Pexels pick shows what its sentence says.',
     inputSchema: {
       type: "object",
       properties: {
@@ -669,7 +693,7 @@ const TOOLS = [
       const args = isScene ? ["--spec", file, "--scene", v] : [v];
       if (from) args.push("--from", String(from));
       if (to) args.push("--to", String(to));
-      return withThumb(toToolHints((await runScript("cli/shots.mjs", args, { timeoutMs: 4 * 60 * 1000 })).out));
+      return await withPictures(toToolHints((await runScript("cli/shots.mjs", args, { timeoutMs: 4 * 60 * 1000 })).out));
     },
   },
   {
@@ -687,13 +711,13 @@ const TOOLS = [
     run: async ({ spec, prompt }) => {
       const raw = readRaw(specFile(spec));
       const shape = raw.aspect === "16:9" || raw.aspect === "9:16" ? raw.aspect : Number(raw.width) > Number(raw.height) ? "16:9" : "9:16";
-      return withThumb(toToolHints((await runScript("cli/aiimage.mjs", [prompt, "--aspect", shape], { timeoutMs: 6 * 60 * 1000 })).out));
+      return await withPictures(toToolHints((await runScript("cli/aiimage.mjs", [prompt, "--aspect", shape], { timeoutMs: 6 * 60 * 1000 })).out));
     },
   },
   {
     name: "preview_scenes",
     description:
-      "The SCENE GATE (required before video_make_video). Renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final), plus FOOTAGE sheets when the review is visual. Open every picture yourself, GIVE THE USER EVERY SHEET LINK, then describe each scene (sentence, exact media, title/licence, why it fits) and ask scene by scene. Only after their explicit yes: video_approve (scenes: \"3,7\" or all_scenes: true if they said all). Fix wrong scenes and preview those again with \"scenes\" before asking. First run takes 1-2 min.",
+      "The SCENE GATE (required before video_make_video). Renders each scene as a still picture with its real footage/photo/clip/AI image, design screen and captions (timing estimated, no voice, nothing final), plus FOOTAGE sheets when the review is visual, plus a GALLERY page with every picture in order. The pictures come back attached as images: keep them in your reply (that is what a phone taps and zooms) and open the GALLERY with browser.tabs.open so the user can scroll the whole storyboard. Do not answer with links alone, or by saying you opened the sheets - if nothing was attached, read the files with your file-reading tool so they land in the chat. Then describe each scene (sentence, exact media, title/licence, why it fits) and ask scene by scene. Only after their explicit yes: video_approve (scenes: \"3,7\" or all_scenes: true if they said all). Fix wrong scenes and preview those again with \"scenes\" before asking. First run takes 1-2 min.",
     inputSchema: {
       type: "object",
       properties: { spec: specArg, scenes: str('optional: only these scenes, e.g. "3,7,12" or "07-stock,09-text" (default: all)') },
@@ -720,15 +744,16 @@ const TOOLS = [
       }
       const start = r.out.indexOf("PREVIEW READY");
       const text = start >= 0 ? r.out.slice(start) : r.out.split("\n").slice(-25).join("\n");
-      const sheets = [...text.matchAll(/^SHEET \d+: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
-      const MAX = 4; // keep the reply small: more scenes -> ask again with "scenes"
-      const footage = [...text.matchAll(/^FOOTAGE \d+ .*?: file:\/\/\/(.+)$/gm)].map((m) => m[1].trim());
-      const images = [...sheets.slice(0, MAX), ...footage.slice(0, MAX)]
-        .filter((f) => existsSync(f))
-        .map((f) => ({ type: "image", data: readFileSync(f).toString("base64"), mimeType: f.endsWith(".png") ? "image/png" : "image/jpeg" }));
-      const more =
-        sheets.length > MAX || footage.length > MAX ? `\n(more sheets than shown here - preview the remaining scenes with "scenes")` : "";
-      return [{ type: "text", text: toToolHints(text) + more + "\nTell the user they can open the SHEET links to see the pictures too." }, ...images];
+      const files = picturePaths(text); // SHEET + FOOTAGE lines, in scene order
+      const { blocks, shown, total, skipped } = await imageBlocks(files, { max: 8 });
+      const gallery = (text.match(/^GALLERY: file:\/\/\/(.+)$/m) || [])[1];
+      const more = total > shown ? `\nNOT attached here (${total - shown} more): ${skipped.map((f) => path.basename(f)).join(", ")} - preview the remaining scenes with "scenes".` : "";
+      const note = [
+        `PICTURES: ${shown} of ${total} attached to this result - they are in the chat now (the user can tap and zoom them).`,
+        gallery ? `GALLERY: every picture again, bigger and in order on one page - open it with browser.tabs.open({ path: "${gallery.replace(/\\/g, "/")}" }) so the user can scroll the whole storyboard.` : "",
+        'A reply that only SAYS "I opened the sheets in the app" shows the user nothing: the pictures must be in your reply, or read from disk and attached.',
+      ].filter(Boolean).join("\n");
+      return [{ type: "text", text: `${toToolHints(text)}${more}\n\n${note}` }, ...blocks];
     },
   },
   {
@@ -753,7 +778,7 @@ const TOOLS = [
   },
   {
     name: "make_video",
-    description: "Step 4 (LAST - only after the user approved the script, the voice and every scene with video_approve). Starts the render in the background and returns at once. Then tell the user the line it gives you and STOP: no status checks, no waiting. The user gets a progress window and a notification. The user wants changes while it is still rendering (\"cancel and redo\")? Make the changes, then call this with restart: true - it stops the old render and starts a new one.",
+    description: "Step 4 (LAST - only after the user approved the script, the voice and every scene with video_approve). Starts the render as a BACKGROUND JOB: you get \"JOB Jn STARTED\" and it keeps running with no terminal window. Tell the user the rough time, keep talking or take a break, and get progress or the VIDEO LINK later with video_job (never guess it). The user also gets a desktop notification when the video is ready. The user wants changes while it is still rendering (\"cancel and redo\")? Make the changes, then call this with restart: true - it stops the old render and starts a new one.",
     inputSchema: {
       type: "object",
       properties: { spec: specArg, restart: { type: "boolean", description: "true = stop the render already running for this video and start again with the current spec. Only when the user wants it redone." } },
@@ -766,6 +791,9 @@ const TOOLS = [
       if (busy) return `NOT STARTED - ${busy.id} (${busy.title}) is still working on this spec in the background (${lastLine(busy)}). Get its result with video_job (job: "${busy.id}") and handle its CHECK lines first, then make.`;
       const raw = readRaw(file);
       raw.slug = raw.slug || path.basename(file, ".json");
+      const already = [...jobs.values()].find((j) => j.state === "running" && j.tool === "make_video" && j.args?.spec === file);
+      if (already && !restart)
+        return `ALREADY RENDERING - ${already.id} is already following this render (${lastLine(already)}). Get progress or the VIDEO LINK with video_job (job: "${already.id}"); only call this again with restart: true when the user wants it redone.`;
       if (raw.workflow === "approve") {
         const state = approvalState(raw);
         if (!state.allApproved) {
@@ -786,13 +814,22 @@ const TOOLS = [
           ].join("\n");
         }
       }
-      return toToolHints((await runScript("my-video/scripts/pipeline.mjs", restart ? [file, "--restart"] : [file], { timeoutMs: 5 * 60 * 1000 })).out.split("\n").slice(-14).join("\n"));
+      const out = (await runScript("my-video/scripts/pipeline.mjs", restart ? [file, "--restart", "--no-window"] : [file, "--no-window"], { timeoutMs: 5 * 60 * 1000 })).out;
+      const text = toToolHints(out);
+      // refused (approval gate, nothing to render)? hand it back as it is. Rendering? follow it to the link.
+      if (!/RENDERING STARTED|ALREADY RENDERING/.test(out)) return text.split("\n").slice(-16).join("\n");
+      const head = text
+        .split("\n")
+        .filter((l) => !/^AGENT:|^Then stop|^Only if the user asks/.test(l))
+        .slice(-10)
+        .join("\n");
+      return await followRender(raw.slug || path.basename(file, ".json"), head);
     },
   },
   {
     name: "job",
     description:
-      'Result or progress of a background job. Long tools (find media, preview, cut, transcribe, watch, AI image, check...) answer "JOB J3 STARTED" when they take more than a few seconds and keep running while you talk to the user. Call this with the job id to get the result once it is done (or its latest output while it runs). Never guess a job\'s result.',
+      'Result or progress of a background job. Every slow tool (find media, preview, cut, transcribe, watch, AI image, check, voice, brand, AND the render) answers "JOB J3 STARTED" when it takes more than a few seconds, and keeps running while you talk to the user. Call this with the job id to get the result once it is done (or its latest output while it runs) - for the render the finished job carries the VIDEO LINK. Never guess a job\'s result.',
     inputSchema: {
       type: "object",
       properties: {
@@ -829,7 +866,7 @@ const TOOLS = [
   },
   {
     name: "cancel_job",
-    description: "Stops a running background job (only when the user asks, or it is clearly stuck). The render is not a job: stop it with video_stop_render.",
+    description: "Stops a running background job (only when the user asks, or it is clearly stuck). For the render use video_stop_render: it stops the render itself, and a job that was following it ends too.",
     inputSchema: { type: "object", properties: { job: str('the job id, e.g. "J3"') }, required: ["job"] },
     run: async ({ job }) => {
       const j = jobs.get(String(job).trim().toUpperCase().replace(/^(\d)/, "J$1"));
@@ -845,11 +882,15 @@ const TOOLS = [
     name: "stop_render",
     description: "Stops the background render when the user asks to stop or cancel it (no new render). To stop AND render again, use video_make_video with restart: true instead.",
     inputSchema: { type: "object", properties: { spec: { ...specArg, description: "the video to stop (optional: without it, every running render stops)" } } },
-    run: async ({ spec }) => toToolHints((await runScript("cli/stop.mjs", spec ? [path.basename(specFile(spec), ".json")] : [], { timeoutMs: 60000 })).out),
+    run: async ({ spec }) => {
+      const out = (await runScript("cli/stop.mjs", spec ? [path.basename(specFile(spec), ".json")] : [], { timeoutMs: 60000 })).out;
+      for (const j of jobs.values()) if (j.state === "running" && j.tool === "make_video") cancelJob(j); // the render is stopped: its job has nothing left to follow
+      return toToolHints(out);
+    },
   },
   {
     name: "status",
-    description: "ONLY when the user asks how far the video is, or for the link: progress %, time left, or the VIDEO LINK when done. Never call it on your own.",
+    description: "ONLY when the user asks how far the video is, or for the link: progress %, time left, or the VIDEO LINK when done. A running video_make_video job already reports progress and the link (video_job), so use that when there is one. Never call it on your own in a loop.",
     // never an empty "properties": opencode drops it and LM Studio then rejects every request
     inputSchema: { type: "object", properties: { spec: { ...specArg, description: "the video (optional: without it, the most recent one)" } } },
     run: async ({ spec } = {}) => toToolHints((await runScript("cli/status.mjs", spec ? [path.basename(specFile(spec), ".json")] : [], { timeoutMs: 120000 })).out),
@@ -877,6 +918,13 @@ const TOOLS = [
     },
   },
 ];
+
+// Any tool that can run as a job also takes "background": true (start it and answer at once).
+const backgroundArg = {
+  type: "boolean",
+  description: 'true = run it as a background job and answer at once ("JOB J3 STARTED"): keep talking to the user or take a break, then get the result with video_job. Use it whenever the user wants to move on instead of waiting.',
+};
+for (const t of TOOLS) if (BACKGROUND[t.name] && t.inputSchema?.properties) t.inputSchema.properties.background = backgroundArg;
 
 // Friendly names shown by MCP clients instead of the raw tool id (MCP "title" + annotations).
 const LABELS = {
@@ -912,20 +960,21 @@ const LABELS = {
 };
 
 const INSTRUCTIONS = `EVERY NEW VIDEO STARTS WITH video_vision_test (read the code in its tiny picture; can't see it? that's fine, say "none"). If you can see: ask the user in your question round whether you should look at every scene before rendering ("visual": slower, more tokens, more accurate) or not ("blind") - the user decides.
-NOTHING GOES BLIND - the user sees and approves everything. At every gate: show the actual thing in chat (the script text, a file link, the pictures), ask, and WAIT. Never approve for them, never pick media silently, never skip a gate. Editing a line, the voice or a scene voids that approval automatically.
-THEN A QUESTION: before video_new_video, ALWAYS ask the user with your question tool (clickable options; in opencode: question) - one round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, SOURCE MIX, tone. The source-mix question offers all possibilities: "Stock videos only", "Stock + real photos from the web", "Web video clips (YouTube/TikTok/X...) + stock + photos + motion screens". Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
+NOTHING GOES BLIND - the user sees and approves everything. At every gate: show the actual thing (the script text; the pictures; the voice mp3), ask, and WAIT. SHOWING MEANS THE PICTURE IS IN YOUR REPLY: the video_* tools attach their sheets/gallery/thumbnails as images - keep them (a phone user taps and zooms them), and open each one with browser.tabs.open({ path }) for the app panel. "I have opened the sheet in the app" with no picture in the reply is a failed gate - never claim the user can see something you did not attach. If your client cannot render images, say "I cannot put images in this chat" and give the exact paths. Never approve for them, never pick media silently, never skip a gate. Editing a line, the voice or a scene voids that approval automatically.
+THEN A QUESTION: before video_new_video, ALWAYS ask with your client's question tool (in OpenCode: ask, sometimes listed as question - clickable options; search("ask") if it is missing). NEVER type the questions or their options as chat text and never end with "let me know your picks": one or two sentences of context, then the tool - no menus, no essays. One round, 2-4 questions with 2-4 options each, your pick first: angle/hook, length+platform, SOURCE MIX, tone. The source-mix question offers all possibilities: "Stock videos only", "Stock + real photos from the web", "Web video clips (YouTube/TikTok/X...) + stock + photos + motion screens". Decide WHEN: an unclear name -> ask at once; news/person/game/product -> web search first, then ask with options from what you found; a link or files -> look at them first, then ask; everything already given -> still ask once with your plan as options. video_new_video needs the answers in "asked".
 THE USER COMES FIRST: if the user says wait, stop, hold on, no, or asks a question, stop working at once - call no more tools - answer them and wait for their go.
+ASK, DON'T DUMP: every question goes through the ask/question tool as clickable options. Never a numbered menu in chat, never "let me know your picks". Two sentences of context, then the card.
 Facts first: for news, recent events, numbers, people or products, use your web search tool BEFORE writing, and pass what you found as "facts" to video_new_video. Never invent facts.
 APPROVAL GATES for this repo (also read AGENTS.md), in order - video_make_video refuses until all are done:
 1. video_new_video -> fill every WRITE value with video_update_scene (one scene per call) -> video_check until SPEC OK.
-2. SCRIPT: video_script -> paste the script in chat -> ask approve or change -> only after the user's yes: video_approve (script: true). Changed lines? edit them, video_script again, ask again.
-3. VOICE: video_voice -> give the user the VOICE PREVIEW (voice-full.mp3) link -> ask -> only after yes: video_approve (voice: true). Something off? edit that say line, video_voice again, give the new link, ask again.
-4. SHOTS: video_find_media -> fix CHECK lines -> video_preview_scenes -> give the user every SHEET link, describe each scene (sentence, exact media with title/licence, why it fits) -> ask scene by scene -> only after yes: video_approve (scenes: "3,7"); all_scenes: true only when they said all.
-5. RENDER: video_make_video -> tell the user the line and STOP.
+2. SCRIPT: video_script -> paste its markdown table in chat unchanged (no headings, no quotes, no summary) -> ask with the ask tool (approve / change which lines) -> only after the user's yes: video_approve (script: true). Changed lines? edit them, video_script again, ask again.
+3. VOICE: video_voice -> give the user the VOICE PREVIEW (voice-full.mp3) link -> ask with the ask tool -> only after yes: video_approve (voice: true). Something off? edit that say line, video_voice again, give the new link, ask again.
+4. SHOTS: video_find_media -> fix CHECK lines -> video_preview_scenes -> the sheets and the GALLERY are attached: keep the pictures in your reply and open the gallery with browser.tabs.open, describe each scene (sentence, exact media with title/licence, why it fits) -> ask with the ask tool ("approve all" / "some need changes", never a chat menu) -> only after yes: video_approve (scenes: "3,7"); all_scenes: true only when they said all.
+5. RENDER: video_make_video -> it starts as a background job (JOB Jn, about N min, no window). Tell the user the rough time and keep working or take a break; video_job (job id) gives the % and, when done, the VIDEO LINK - never guess it.
 Generic visuals: Pexels (video_search_videos, set "stockId"). Real footage of a real moment (news, a person speaking, a launch, a trailer): video_search_web_videos -> video_transcribe (find the moment) -> video_cut_clip -> set "clip". A specific person/game/product/place/event: video_search_photos, set "type":"photo" + "photoUrl". A video ABOUT a named thing (a game, person, product...) must show it: pass "subject" to video_new_video, and use real photos for every scene that names something specific.
 THE USER'S OWN MATERIAL COMES FIRST: they gave a video link -> its moments ARE the footage: transcribe it, cut clips (video_cut_clip) and set "clip" on the footage scenes instead of Pexels. They gave files, a design .md, brand docs or facts -> read them and follow them exactly.
 Use your own judgment and all your tools (web search, fetch, shell, reading files). The order above and the template from video_new_video are defaults - bend them to what the user asked. Find out what you need (the time, a fact) instead of guessing.
-BACKGROUND JOBS: long tools (find media, preview, cut, transcribe, watch, AI image, check, web search) answer "JOB J3 STARTED" when they take more than ~20 s and keep running while you talk to the user. Say it is running, keep talking or do steps that don't need it, and get the result with video_job (job id) when the user asks or before a step that needs it. NEVER guess a job's result (no made-up clip codes or picks). video_jobs lists them; video_cancel_job stops one. The render (video_make_video) already runs in the background on its own.
+BACKGROUND JOBS: every slow tool (find media, preview, check, voice, cut, transcribe, watch, AI image, brand kit) turns into a job by itself after ~20 s, and you can start any of them in the background on purpose with "background": true (it answers "JOB J3 STARTED" at once). Then say what is running, keep talking or take a break, and get the result with video_job (job id) when the user asks or before a step that needs it. NEVER guess a job's result (no made-up clip codes or picks). video_jobs lists them; video_cancel_job stops one. The render is a job too: video_make_video answers JOB Jn STARTED, opens no terminal window, and video_job gives its progress and the VIDEO LINK.
 Scene types: ${TYPES.join(", ")}. Blocks: ${BLOCKS.join(", ")}. Keep the engine intact: don't edit my-video/, tools/, cli/; your files are specs/.`;
 
 // ------------------------------------------------------------------ JSON-RPC over stdio
@@ -978,6 +1027,8 @@ async function handle(msg) {
 /** A long tool: start it as a job, wait a short while, then answer with the result or "JOB Jn STARTED". */
 async function runAsJob(id, tool, params) {
   const args = params?.arguments || {};
+  const immediate = args.background === true; // the agent asked for a background job: answer at once
+  delete args.background;
   const job = startJob(tool, args, (LABELS[tool.name] || [tool.name])[0]);
   job.waiting = true;
   // stopping this call while it waits stops the job too
@@ -992,7 +1043,7 @@ async function runAsJob(id, tool, params) {
   let cancelWatch;
   const cancelled = new Promise((r) => (cancelWatch = setInterval(() => stopper.cancelled && r(), 200)));
   try {
-    await Promise.race([job.done, new Promise((r) => setTimeout(r, JOB_WAIT_MS)), cancelled]);
+    await Promise.race([job.done, new Promise((r) => setTimeout(r, immediate ? 0 : JOB_WAIT_MS)), cancelled]);
   } finally {
     if (ticker) clearInterval(ticker);
     clearInterval(cancelWatch);
